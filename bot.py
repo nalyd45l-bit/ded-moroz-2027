@@ -1837,6 +1837,38 @@ async def talk_command(message: Message, state: FSMContext):
     await begin_santa_talk(message, state)
 
 
+@dp.message(Command("voicecheck"))
+async def voicecheck_command(message: Message):
+    if not has_openai():
+        await message.answer(
+            "❌ Голосовой сервис не подключён. Добавь действующий OPENAI_API_KEY "
+            "в Railway → Variables и перезапусти сервис."
+        )
+        return
+    status = await message.answer("🎙 Проверяю генерацию голоса Деда Мороза…")
+    success = await send_character_voice(
+        message,
+        "Хо-хо-хо! Проверка связи! Дед Мороз тебя слышит и готов отвечать голосом.",
+        caption="🎅 Проверка голоса. Голос создан с помощью ИИ.",
+        user_id=message.from_user.id,
+        filename="ded-moroz-voice-check.mp3",
+    )
+    try:
+        await status.delete()
+    except Exception:
+        pass
+    if success:
+        await message.answer(
+            "✅ Озвучка работает. Теперь отправь мне обычное голосовое сообщение — "
+            "я проверю распознавание речи и отвечу голосом."
+        )
+    else:
+        await message.answer(
+            "🌨 Озвучка пока не работает. Проверь OPENAI_API_KEY, "
+            "OPENAI_REALTIME_MODEL и логи Railway."
+        )
+
+
 @dp.message(Command("talkreset"))
 async def talk_reset_command(message: Message):
     clear_talk_history(message.from_user.id)
