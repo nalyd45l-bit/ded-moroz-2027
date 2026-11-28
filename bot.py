@@ -381,7 +381,7 @@ def get_last_prediction(user_id):
 def _generate_tts_mp3_sync(text, style):
     response = client.models.generate_content(
         model=TTS_MODEL,
-        contents=f"Read aloud in this style: {style}. Speak Russian clearly.\\n\\n{text[:1800]}",
+        contents=f"Read aloud in this style: {style}. Speak Russian clearly.\n\n{text[:1800]}",
         config=types.GenerateContentConfig(
             response_modalities=["AUDIO"],
             speech_config=types.SpeechConfig(
@@ -860,6 +860,7 @@ async def show_help(message: Message, state: FSMContext):
         "<b>2.</b> Напиши имя или прозвище.\n"
         "<b>3.</b> Расскажи пару слов о 2026 годе.\n"
         "<b>4.</b> Поделись мечтой на 2027 год.\n\n"
+        "🎙 На вопросы анкеты можно отвечать текстом или голосовым сообщением.\n"
         "🎅 Дед Мороз создаст персональное шуточное предсказание.\n\n"
         f"🎁 Бесплатно можно получить до {DAILY_FREE_LIMIT} предсказаний в сутки.\n"
         "🎙 Голосовое приветствие и голосовое предсказание доступны без оплаты в пределах лимита.\n"
@@ -1472,6 +1473,107 @@ async def get_dream(message: Message, state: FSMContext):
         await message.answer("Напиши, о чём мечтаешь в 2027 году.")
         return
     await run_prediction(message, state, value, message.from_user.id)
+
+
+
+async def transcribe_voice_message(message: Message):
+    telegram_file = await message.bot.get_file(message.voice.file_id)
+    downloaded = await message.bot.download_file(telegram_file.file_path)
+    audio_data = downloaded.read()
+    if not audio_data:
+        raise RuntimeError("Telegram voice message was empty")
+
+    last_error = None
+    for model in MODEL_CANDIDATES:
+        try:
+            response = await asyncio.wait_for(
+                client.aio.models.generate_content(
+                    model=model,
+                    contents=[
+                        types.Part.from_bytes(data=audio_data, mime_type="audio/ogg"),
+                        "Transcribe the Russian speech accurately. Return only the spoken words, without commentary.",
+                    ],
+                ),
+                timeout=30,
+            )
+            transcript = (response.text or "").strip()
+            if transcript:
+                return transcript, model
+            last_error = RuntimeError(f"Model {model} returned an empty transcript")
+        except Exception as exc:
+            last_error = exc
+            if not should_try_next_model(exc):
+                raise
+            logging.warning("Voice transcription failed with %s: %s", model, str(exc)[:250])
+    raise RuntimeError("Could not transcribe the voice message") from last_error
+
+
+@dp.message(F.voice)
+async def voice_question_answer(message: Message, state: FSMContext):
+    current_state = await state.get_state()
+    supported_states = {Form.name.state, Form.year.state, Form.dream.state}
+    if current_state not in supported_states:
+        await message.answer(
+            "🎙 Я умею принимать голосовые ответы во время анкеты. "
+            "Нажми «Создать предсказание» и отправляй голосом ответы на вопросы.",
+            reply_markup=menu_keyboard(message.from_user.id),
+        )
+        return
+
+    status = await message.answer("🎧 <b>Дед Мороз слушает твоё голосовое…</b>", parse_mode="HTML")
+    try:
+        transcript, used_model = await transcribe_voice_message(message)
+        logging.info("Voice input transcribed for user %s using %s", message.from_user.id, used_model)
+        try:
+            await status.delete()
+        except Exception:
+            pass
+
+        if current_state == Form.name.state:
+            value = transcript[:50].strip()
+            if not value:
+                await message.answer("Не расслышал имя. Напиши его текстом или отправь ещё раз.")
+                return
+            await state.update_data(name=value)
+            await state.set_state(Form.year)
+            await send_personal_voice_greeting(message, value)
+            await message.answer(
+                "📜 <b>ШАГ 3 ИЗ 4</b>\n━━━━━━━━━━━━━━━━━━\n"
+                "<b>Как прошёл твой 2026 год?</b>\n"
+                "Расскажи в двух словах: что было хорошего, смешного или неожиданного?",
+                reply_markup=step_keyboard("back:name"),
+                parse_mode="HTML",
+            )
+        elif current_state == Form.year.state:
+            value = transcript[:400].strip()
+            if not value:
+                await message.answer("Не расслышал ответ. Попробуй ещё раз.")
+                return
+            await state.update_data(year=value)
+            await state.set_state(Form.dream)
+            await message.answer(
+                "✨ <b>ШАГ 4 ИЗ 4</b>\n━━━━━━━━━━━━━━━━━━\n"
+                "<b>О чём ты мечтаешь в 2027 году?</b>\n"
+                "Можешь ответить голосовым сообщением или текстом.",
+                reply_markup=step_keyboard("back:year"),
+                parse_mode="HTML",
+            )
+        else:
+            value = transcript[:400].strip()
+            if not value:
+                await message.answer("Не расслышал мечту. Попробуй ещё раз.")
+                return
+            await run_prediction(message, state, value, message.from_user.id)
+    except Exception as exc:
+        logging.exception("Voice input failed for user %s", message.from_user.id)
+        record_generation_error(message.from_user.id, exc, "voice-transcription")
+        try:
+            await status.edit_text(
+                "🌨 Не получилось разобрать голосовое сообщение. "
+                "Попробуй ещё раз или отправь ответ текстом."
+            )
+        except Exception:
+            await message.answer("🌨 Не получилось разобрать голосовое сообщение. Попробуй ответить текстом.")
 
 
 # ---------- PERSONAL VOICE AND POSTCARD ----------
