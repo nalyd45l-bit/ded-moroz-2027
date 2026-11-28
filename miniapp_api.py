@@ -613,6 +613,46 @@ def _video_usage(user_id: int) -> int:
     return int(row["videos"]) if row else 0
 
 
+def _render_video_bytes(image_data: bytes, audio_data: bytes) -> bytes:
+    """Render a portrait MP4 greeting from an AI image and generated voice."""
+    import imageio_ffmpeg
+
+    image_ext = ".png" if image_data.startswith(b"\x89PNG\r\n\x1a\n") else ".jpg"
+    audio_ext = ".wav" if audio_data.startswith(b"RIFF") else ".mp3"
+    with tempfile.TemporaryDirectory(prefix="dedmoroz-video-") as temp_dir:
+        root = Path(temp_dir)
+        image_path = root / ("scene" + image_ext)
+        audio_path = root / ("voice" + audio_ext)
+        output_path = root / "greeting.mp4"
+        image_path.write_bytes(image_data)
+        audio_path.write_bytes(audio_data)
+        ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
+        command = [
+            ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
+            "-loop", "1", "-framerate", "30", "-i", str(image_path),
+            "-i", str(audio_path),
+            "-filter_complex",
+            "[0:v]scale=1080:1920:force_original_aspect_ratio=increase,"
+            "crop=1080:1920,zoompan=z='min(zoom+0.00035,1.06)':d=450:"
+            "s=1080x1920:fps=30,format=yuv420p[v]",
+            "-map", "[v]", "-map", "1:a:0", "-t", "15", "-shortest",
+            "-c:v", "libx264", "-preset", "ultrafast", "-crf", "28",
+            "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart",
+            str(output_path),
+        ]
+        completed = subprocess.run(
+            command, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            timeout=90, check=False,
+        )
+        if completed.returncode != 0 or not output_path.is_file():
+            detail = completed.stderr.decode("utf-8", errors="replace")[-800:]
+            raise RuntimeError("FFmpeg video render failed: " + detail)
+        video_data = output_path.read_bytes()
+    if not video_data or len(video_data) > 18 * 1024 * 1024:
+        raise RuntimeError("Rendered video is empty or too large")
+    return video_data
+
+
 async def video(request: web.Request) -> web.Response:
     data = await _payload(request)
     try:
@@ -651,38 +691,7 @@ async def video(request: web.Request) -> web.Response:
             safety_identifier=santa.user_safety_identifier(user_id),
         )
         image_data, audio_data = await asyncio.gather(image_task, audio_task)
-        with tempfile.TemporaryDirectory(prefix="dedmoroz-video-") as temp_dir:
-            root = Path(temp_dir)
-            image_path = root / "scene.png"
-            audio_path = root / "voice.mp3"
-            output_path = root / "greeting.mp4"
-            image_path.write_bytes(image_data)
-            audio_path.write_bytes(audio_data)
-            import imageio_ffmpeg
-            ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
-            command = [
-                ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
-                "-loop", "1", "-framerate", "30", "-i", str(image_path),
-                "-i", str(audio_path),
-                "-filter_complex",
-                "[0:v]scale=1080:1920:force_original_aspect_ratio=increase,"
-                "crop=1080:1920,zoompan=z='min(zoom+0.00035,1.06)':d=450:"
-                "s=1080x1920:fps=30,format=yuv420p[v]",
-                "-map", "[v]", "-map", "1:a:0", "-t", "15", "-shortest",
-                "-c:v", "libx264", "-preset", "ultrafast", "-crf", "28",
-                "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart",
-                str(output_path),
-            ]
-            completed = await asyncio.to_thread(
-                subprocess.run, command, stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE, timeout=90, check=False,
-            )
-            if completed.returncode != 0 or not output_path.is_file():
-                detail = completed.stderr.decode("utf-8", errors="replace")[-800:]
-                raise RuntimeError("FFmpeg video render failed: " + detail)
-            video_data = output_path.read_bytes()
-        if not video_data or len(video_data) > 18 * 1024 * 1024:
-            raise RuntimeError("Rendered video is empty or too large")
+        video_data = await asyncio.to_thread(_render_video_bytes, image_data, audio_data)
         today = datetime.now(timezone.utc).date().isoformat()
         santa.db.execute(
             "INSERT INTO miniapp_usage(user_id,usage_date,videos) VALUES(?,?,1) "
