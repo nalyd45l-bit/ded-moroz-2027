@@ -919,7 +919,7 @@ def register_enhancements(dp, bot, db, admin_ids, is_admin):
             parse_mode="HTML",
         )
 
-@dp.message(Command("dailytest"))
+    @dp.message(Command("dailytest"))
     async def daily_test(message: Message):
         if not is_admin(message.from_user.id):
             return
