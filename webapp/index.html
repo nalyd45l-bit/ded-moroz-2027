@@ -939,8 +939,15 @@
       }));
       document.querySelectorAll("[data-preview]").forEach(b=>b.addEventListener("click",async()=>{
         const status=document.getElementById("voice-status");status.textContent="Готовим пробу голоса…";
-        try{const r=await api("voice",{voice:b.dataset.preview,preview:true});status.innerHTML="Проба готова: "+esc(b.dataset.preview)+audioHtml(r.audio);}
-        catch(e){status.textContent=e.message;showToast(e.message);}
+        try{
+          const r=await api("voice",{voice:b.dataset.preview,preview:true});
+          if(r.audio)status.innerHTML="Проба готова: "+esc(b.dataset.preview)+audioHtml(r.audio);
+          else{status.textContent="Серверный голос сейчас недоступен. Использую озвучивание устройства.";speakOnDevice("Хо-хо-хо! Привет! Я Дед Мороз. Рад видеть тебя в нашей новогодней резиденции!");}
+        }catch(e){
+          status.textContent="Серверный голос временно недоступен. Можно послушать резервную озвучку устройства.";
+          speakOnDevice("Хо-хо-хо! Привет! Я Дед Мороз. Рад видеть тебя в нашей новогодней резиденции!");
+          showToast(e.message);
+        }
       }));
     }
     function renderDaily(){
