@@ -593,8 +593,8 @@ async def video(request: web.Request) -> web.Response:
               " Пусть 2027 год принесёт тебе радость, тепло и много добрых чудес. "
               "С Новым годом! Твой Дед Мороз.")
     try:
-        image_task = santa.generate_postcard_image(
-            visual_prompt, style_key="premium", reference_image=None,
+        image_task = ai_provider.generate_image(
+            visual_prompt, reference_image=None,
             safety_identifier=santa.user_safety_identifier(user_id),
         )
         audio_task = santa.generate_voice_mp3(
