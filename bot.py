@@ -1,9 +1,13 @@
 # pip install aiogram google-genai
 import os
 import html
+import json
 import asyncio
 import logging
+import sqlite3
 import time
+from pathlib import Path
+from datetime import datetime, timezone
 from urllib.parse import quote
 
 from aiogram import Bot, Dispatcher, F
@@ -11,8 +15,6 @@ from aiogram.filters import Command, CommandStart
 from aiogram.types import (
     Message,
     CallbackQuery,
-    ReplyKeyboardMarkup,
-    KeyboardButton,
     InlineKeyboardMarkup,
     InlineKeyboardButton,
 )
@@ -24,8 +26,7 @@ from google.genai import types
 BOT_TOKEN = os.getenv("BOT_TOKEN", "")
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
 
-# Try models in order. A model is skipped if it is unavailable,
-# rate-limited, or temporarily fails for this API key/project.
+# Gemini Developer API model IDs listed in Google's current model catalog.
 MODEL_CANDIDATES = [
     "gemini-3.8-flash",
     "gemini-3.7-flash",
@@ -33,20 +34,19 @@ MODEL_CANDIDATES = [
     "gemini-3.5-flash",
     "gemini-3.5-flash-lite",
 ]
-MODEL_TIMEOUT_SECONDS = 25
-USER_COOLDOWN_SECONDS = 15
+MODEL_TIMEOUT_SECONDS = 20
+USER_COOLDOWN_SECONDS = 12
+DAILY_FREE_LIMIT = 5
 
-BTN_NEW = "🎁 Получить предсказание"
-BTN_INFO = "ℹ️ Как это работает"
-BTN_SHARE = "📤 Поделиться ботом"
-BTN_MENU = "🏠 Главное меню"
-BTN_CANCEL = "✖ Отмена"
+DATA_DIR = Path(os.getenv("DATA_DIR", "."))
+DATA_DIR.mkdir(parents=True, exist_ok=True)
+DB_PATH = Path(os.getenv("DB_PATH", str(DATA_DIR / "ded_moroz.sqlite3")))
 
 dp = Dispatcher()
 client = None
 bot_username = ""
 active_users = set()
-last_generation = {}
+db = None
 
 
 class Form(StatesGroup):
@@ -56,71 +56,200 @@ class Form(StatesGroup):
     dream = State()
 
 
-def main_menu_keyboard():
-    return ReplyKeyboardMarkup(
-        keyboard=[
-            [KeyboardButton(text=BTN_NEW)],
-            [KeyboardButton(text=BTN_INFO), KeyboardButton(text=BTN_SHARE)],
-            [KeyboardButton(text=BTN_MENU)],
-        ],
-        resize_keyboard=True,
-        is_persistent=True,
-        input_field_placeholder="Выбери действие 🎄",
+# ---------- DATABASE: referrals and daily usage ----------
+
+def init_db():
+    global db
+    db = sqlite3.connect(DB_PATH)
+    db.row_factory = sqlite3.Row
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS users (
+            user_id INTEGER PRIMARY KEY,
+            first_name TEXT NOT NULL DEFAULT '',
+            referred_by INTEGER,
+            created_at INTEGER NOT NULL,
+            last_generation INTEGER NOT NULL DEFAULT 0
+        )
+    """)
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS daily_usage (
+            user_id INTEGER NOT NULL,
+            usage_date TEXT NOT NULL,
+            predictions INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY (user_id, usage_date)
+        )
+    """)
+    db.commit()
+
+
+def register_user(user_id, first_name, referrer_id=None):
+    existing = db.execute(
+        "SELECT user_id FROM users WHERE user_id = ?", (user_id,)
+    ).fetchone()
+    if existing:
+        db.execute(
+            "UPDATE users SET first_name = ? WHERE user_id = ?",
+            (first_name[:80], user_id),
+        )
+        db.commit()
+        return False, False
+
+    accepted_referral = None
+    if referrer_id and referrer_id != user_id:
+        ref_exists = db.execute(
+            "SELECT user_id FROM users WHERE user_id = ?", (referrer_id,)
+        ).fetchone()
+        if ref_exists:
+            accepted_referral = referrer_id
+
+    db.execute(
+        """INSERT INTO users (user_id, first_name, referred_by, created_at)
+           VALUES (?, ?, ?, ?)""",
+        (user_id, first_name[:80], accepted_referral, int(time.time())),
     )
+    db.commit()
+    return True, accepted_referral is not None
+
+
+def referral_count(user_id):
+    row = db.execute(
+        "SELECT COUNT(*) AS total FROM users WHERE referred_by = ?",
+        (user_id,),
+    ).fetchone()
+    return int(row["total"])
+
+
+def usage_today(user_id):
+    today = datetime.now(timezone.utc).date().isoformat()
+    row = db.execute(
+        "SELECT predictions FROM daily_usage WHERE user_id = ? AND usage_date = ?",
+        (user_id, today),
+    ).fetchone()
+    return int(row["predictions"]) if row else 0
+
+
+def last_generation_at(user_id):
+    row = db.execute(
+        "SELECT last_generation FROM users WHERE user_id = ?",
+        (user_id,),
+    ).fetchone()
+    return int(row["last_generation"]) if row else 0
+
+
+def record_successful_generation(user_id):
+    now = int(time.time())
+    today = datetime.now(timezone.utc).date().isoformat()
+    db.execute(
+        """INSERT INTO daily_usage (user_id, usage_date, predictions)
+           VALUES (?, ?, 1)
+           ON CONFLICT(user_id, usage_date)
+           DO UPDATE SET predictions = predictions + 1""",
+        (user_id, today),
+    )
+    db.execute(
+        "UPDATE users SET last_generation = ? WHERE user_id = ?",
+        (now, user_id),
+    )
+    db.commit()
+
+
+# ---------- KEYBOARDS ----------
+
+def menu_keyboard():
+    # One large, separate inline button per row for a clean Telegram layout.
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="🎁  СОЗДАТЬ ПРЕДСКАЗАНИЕ", callback_data="menu:predict")],
+        [InlineKeyboardButton(text="👥  ПРИГЛАСИТЬ ДРУЗЕЙ", callback_data="menu:invite")],
+        [InlineKeyboardButton(text="📖  КАК ЭТО РАБОТАЕТ", callback_data="menu:help")],
+    ])
 
 
 def mode_keyboard():
     return InlineKeyboardMarkup(inline_keyboard=[
-        [
-            InlineKeyboardButton(text="😎 Для взрослого", callback_data="mode:adult"),
-            InlineKeyboardButton(text="🧸 Для ребёнка", callback_data="mode:child"),
-        ],
-        [InlineKeyboardButton(text=BTN_CANCEL, callback_data="cancel")],
+        [InlineKeyboardButton(text="😎  ДЛЯ ВЗРОСЛОГО", callback_data="mode:adult")],
+        [InlineKeyboardButton(text="🧸  ДЛЯ РЕБЁНКА", callback_data="mode:child")],
+        [InlineKeyboardButton(text="🏠  В ГЛАВНОЕ МЕНЮ", callback_data="cancel")],
     ])
 
 
 def step_keyboard(back_callback):
     return InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="⬅️ Назад", callback_data=back_callback)],
-        [InlineKeyboardButton(text=BTN_CANCEL, callback_data="cancel")],
+        [InlineKeyboardButton(text="⬅️  НАЗАД", callback_data=back_callback)],
+        [InlineKeyboardButton(text="✖  ОТМЕНИТЬ", callback_data="cancel")],
     ])
 
 
-def result_keyboard():
-    rows = [
-        [InlineKeyboardButton(text="🎁 Ещё предсказание", callback_data="new_prediction")],
-        [InlineKeyboardButton(text=BTN_MENU, callback_data="main_menu")],
-    ]
-    bot_link = f"https://t.me/{bot_username}" if bot_username else ""
-    share_text = "Попробуй новогоднее предсказание от Деда Мороза на 2027 год! 🎅"
-    share_url = "https://t.me/share/url?text=" + quote(share_text)
-    if bot_link:
-        share_url += "&url=" + quote(bot_link, safe="")
-    rows.append([InlineKeyboardButton(text="📤 Поделиться с друзьями", url=share_url)])
-    return InlineKeyboardMarkup(inline_keyboard=rows)
+def share_link(user_id=None):
+    if not bot_username:
+        return ""
+    payload = f"ref_{user_id}" if user_id else ""
+    suffix = f"?start={payload}" if payload else ""
+    return f"https://t.me/{bot_username}{suffix}"
 
 
-def share_bot_keyboard():
-    bot_link = f"https://t.me/{bot_username}" if bot_username else ""
-    share_text = "Попробуй новогоднее предсказание от Деда Мороза на 2027 год! 🎅"
-    share_url = "https://t.me/share/url?text=" + quote(share_text)
-    if bot_link:
-        share_url += "&url=" + quote(bot_link, safe="")
+def share_url(text, user_id=None):
+    link = share_link(user_id)
+    value = "https://t.me/share/url?text=" + quote(text)
+    if link:
+        value += "&url=" + quote(link, safe="")
+    return value
+
+
+def invite_keyboard(user_id):
     return InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="📤 Отправить друзьям", url=share_url)]
+        [InlineKeyboardButton(
+            text="📤  ОТПРАВИТЬ ПРИГЛАШЕНИЕ",
+            url=share_url(
+                "Попробуй новогоднее предсказание от Деда Мороза на 2027 год! 🎅✨",
+                user_id,
+            ),
+        )],
+        [InlineKeyboardButton(text="🏠  ГЛАВНОЕ МЕНЮ", callback_data="menu:home")],
     ])
 
 
-async def show_menu(message: Message, state: FSMContext):
+def result_keyboard(user_id, result):
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="🎁  ЕЩЁ ОДНО ПРЕДСКАЗАНИЕ", callback_data="menu:predict")],
+        [InlineKeyboardButton(
+            text="📤  ПОДЕЛИТЬСЯ ПРЕДСКАЗАНИЕМ",
+            url=share_url(
+                "🎅 Моё шуточное предсказание на 2027 год:\n\n"
+                + result
+                + "\n\nПолучи своё предсказание!",
+                user_id,
+            ),
+        )],
+        [InlineKeyboardButton(text="🏠  ГЛАВНОЕ МЕНЮ", callback_data="menu:home")],
+    ])
+
+
+def retry_keyboard():
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="🔁  ПОПРОБОВАТЬ ЕЩЁ РАЗ", callback_data="retry")],
+        [InlineKeyboardButton(text="🏠  В ГЛАВНОЕ МЕНЮ", callback_data="menu:home")],
+    ])
+
+
+# ---------- SCREENS ----------
+
+async def show_menu(message: Message, state: FSMContext, first_visit=False):
     await state.clear()
+    greeting = (
+        "Добро пожаловать! Ты первый раз в нашей зимней сказке. ❄️"
+        if first_visit
+        else "Волшебная книга снова открыта. ✨"
+    )
     await message.answer(
-        "🎄 <b>ДЕД МОРОЗ • 2027</b>\n\n"
-        "Хо-хо-хо! Волшебная книга уже открыта. ✨\n"
-        "Ответь на несколько вопросов — и я приготовлю "
-        "персональное шуточное предсказание на 2027 год.\n\n"
-        "Выбирай действие в меню внизу. 👇\n\n"
-        "<i>Это развлечение, а не настоящее предсказание судьбы.</i>",
-        reply_markup=main_menu_keyboard(),
+        "🎅 <b>ДЕД МОРОЗ</b>\n"
+        "━━━━━━━━━━━━━━━━━━\n"
+        "<b>ТВОЁ ПРЕДСКАЗАНИЕ • 2027</b>\n\n"
+        + greeting
+        + "\n\n"
+        "Ответь на несколько коротких вопросов — "
+        "и Дед Мороз приготовит персональное новогоднее послание.\n\n"
+        "<i>Выбери, что будем делать:</i>",
+        reply_markup=menu_keyboard(),
         parse_mode="HTML",
     )
 
@@ -129,11 +258,55 @@ async def begin_prediction(message: Message, state: FSMContext):
     await state.clear()
     await state.set_state(Form.mode)
     await message.answer(
-        "🎁 <b>Для кого открываем волшебную книгу?</b>",
+        "🎁 <b>ШАГ 1 ИЗ 4</b>\n"
+        "━━━━━━━━━━━━━━━━━━\n"
+        "<b>Для кого готовим предсказание?</b>\n\n"
+        "Выбери подходящий вариант:",
         reply_markup=mode_keyboard(),
         parse_mode="HTML",
     )
 
+
+async def show_help(message: Message, state: FSMContext):
+    await state.clear()
+    await message.answer(
+        "📖 <b>КАК ЭТО РАБОТАЕТ</b>\n"
+        "━━━━━━━━━━━━━━━━━━\n\n"
+        "<b>1.</b> Выбери: для взрослого или ребёнка.\n"
+        "<b>2.</b> Напиши имя или прозвище.\n"
+        "<b>3.</b> Расскажи пару слов о 2026 годе.\n"
+        "<b>4.</b> Поделись мечтой на 2027 год.\n\n"
+        "🎅 Дед Мороз создаст персональное шуточное предсказание.\n\n"
+        f"🎁 Бесплатно можно получить до {DAILY_FREE_LIMIT} предсказаний в сутки.\n"
+        "🧸 Если выбираешь детский режим, анкету заполняет взрослый.\n"
+        "🔒 Не отправляй пароли, адреса и другие личные данные.\n\n"
+        "<i>Предсказания созданы для развлечения и не являются обещанием будущего.</i>",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="🎁  НАЧАТЬ", callback_data="menu:predict")],
+            [InlineKeyboardButton(text="🏠  ГЛАВНОЕ МЕНЮ", callback_data="menu:home")],
+        ]),
+        parse_mode="HTML",
+    )
+
+
+async def show_invites(message: Message, user_id: int, state: FSMContext):
+    await state.clear()
+    total = referral_count(user_id)
+    link = share_link(user_id)
+    await message.answer(
+        "👥 <b>ТВОЯ НОВОГОДНЯЯ КОМАНДА</b>\n"
+        "━━━━━━━━━━━━━━━━━━\n\n"
+        f"🎄 Друзей пришло по твоей ссылке: <b>{total}</b>\n\n"
+        "Отправь приглашение друзьям. Когда они впервые откроют бота "
+        "по твоей ссылке, приглашение засчитается.\n\n"
+        f"<code>{html.escape(link)}</code>\n\n"
+        "Чем больше друзей — тем веселее новогодняя магия! ✨",
+        reply_markup=invite_keyboard(user_id),
+        parse_mode="HTML",
+    )
+
+
+# ---------- GEMINI MODEL FALLBACK ----------
 
 def should_try_next_model(exc):
     code = getattr(exc, "code", None)
@@ -164,7 +337,7 @@ async def generate_prediction(data, dream_text):
     system_instruction = (
         "Ты добрый, остроумный сказочный Дед Мороз. Напиши яркое, "
         "персональное и позитивное шуточное предсказание на 2027 год "
-        "на русском языке, примерно 70–100 слов. Используй имя человека "
+        "на русском языке, примерно 80–110 слов. Используй имя человека "
         "и детали его ответов. Для взрослых добавь лёгкую иронию и добрые "
         "подколы; для детей — сказочность, поддержку и добрый юмор. "
         "Не запугивай, не осуждай, не обещай гарантированного исполнения "
@@ -179,7 +352,7 @@ async def generate_prediction(data, dream_text):
             response = await asyncio.wait_for(
                 client.aio.models.generate_content(
                     model=model,
-                    contents=str(prompt_data),
+                    contents=json.dumps(prompt_data, ensure_ascii=False),
                     config=types.GenerateContentConfig(
                         system_instruction=system_instruction
                     ),
@@ -188,7 +361,7 @@ async def generate_prediction(data, dream_text):
             )
             if response.text:
                 logging.info("Prediction generated successfully with %s", model)
-                return response.text
+                return response.text, model
 
             last_error = RuntimeError(f"Model {model} returned an empty response")
             logging.warning("%s; trying next model", last_error)
@@ -215,62 +388,66 @@ async def generate_prediction(data, dream_text):
     raise RuntimeError("All configured Gemini models failed or timed out") from last_error
 
 
+# ---------- COMMANDS AND MENU CALLBACKS ----------
+
 @dp.message(CommandStart())
 async def start(message: Message, state: FSMContext):
+    parts = (message.text or "").split(maxsplit=1)
+    payload = parts[1] if len(parts) > 1 else ""
+    referrer_id = None
+    if payload.startswith("ref_"):
+        try:
+            referrer_id = int(payload[4:])
+        except ValueError:
+            referrer_id = None
+
+    is_new, referral_accepted = register_user(
+        message.from_user.id,
+        message.from_user.first_name or "",
+        referrer_id,
+    )
+    await show_menu(message, state, first_visit=is_new)
+    if referral_accepted:
+        await message.answer("🎁 Тебя пригласил друг! Приятно видеть тебя в нашей новогодней компании.")
+
+
+@dp.message(Command("menu"))
+async def menu_command(message: Message, state: FSMContext):
     await show_menu(message, state)
 
 
 @dp.message(Command("help"))
 async def help_command(message: Message, state: FSMContext):
-    await state.clear()
-    await message.answer(
-        "ℹ️ <b>Как работает Дед Мороз 2027</b>\n\n"
-        "1. Нажми «🎁 Получить предсказание».\n"
-        "2. Выбери взрослого или ребёнка.\n"
-        "3. Ответь на три коротких вопроса.\n"
-        "4. Получи персональное предсказание и поделись им.\n\n"
-        "Можно запускать новые предсказания кнопкой внизу. "
-        "Для ребёнка анкету заполняет взрослый. Не отправляй личные "
-        "или чувствительные данные.",
-        reply_markup=main_menu_keyboard(),
-        parse_mode="HTML",
-    )
+    await show_help(message, state)
 
 
-@dp.message(F.text == BTN_NEW)
-async def menu_new(message: Message, state: FSMContext):
-    await begin_prediction(message, state)
-
-
-@dp.message(F.text == BTN_INFO)
-async def menu_info(message: Message, state: FSMContext):
-    await help_command(message, state)
-
-
-@dp.message(F.text == BTN_SHARE)
-async def menu_share(message: Message):
-    await message.answer(
-        "🎄 Поделись Дедом Морозом с друзьями — пусть они тоже узнают "
-        "своё шуточное предсказание на 2027 год!",
-        reply_markup=share_bot_keyboard(),
-    )
-
-
-@dp.message(F.text == BTN_MENU)
-async def menu_home(message: Message, state: FSMContext):
+@dp.message(Command("cancel"))
+async def cancel_command(message: Message, state: FSMContext):
     await show_menu(message, state)
 
 
-@dp.callback_query(F.data == "new_prediction")
-async def callback_new(callback: CallbackQuery, state: FSMContext):
+@dp.callback_query(F.data == "menu:home")
+async def menu_home(callback: CallbackQuery, state: FSMContext):
+    await callback.answer()
+    await show_menu(callback.message, state)
+
+
+@dp.callback_query(F.data == "menu:predict")
+async def menu_predict(callback: CallbackQuery, state: FSMContext):
     await callback.answer()
     await begin_prediction(callback.message, state)
 
 
-@dp.callback_query(F.data == "main_menu")
-async def callback_menu(callback: CallbackQuery, state: FSMContext):
+@dp.callback_query(F.data == "menu:help")
+async def menu_help(callback: CallbackQuery, state: FSMContext):
     await callback.answer()
-    await show_menu(callback.message, state)
+    await show_help(callback.message, state)
+
+
+@dp.callback_query(F.data == "menu:invite")
+async def menu_invite(callback: CallbackQuery, state: FSMContext):
+    await callback.answer()
+    await show_invites(callback.message, callback.from_user.id, state)
 
 
 @dp.callback_query(F.data == "cancel")
@@ -278,6 +455,8 @@ async def callback_cancel(callback: CallbackQuery, state: FSMContext):
     await callback.answer("Анкета отменена")
     await show_menu(callback.message, state)
 
+
+# ---------- QUESTION FLOW ----------
 
 @dp.callback_query(F.data.startswith("mode:"))
 async def callback_mode(callback: CallbackQuery, state: FSMContext):
@@ -290,8 +469,10 @@ async def callback_mode(callback: CallbackQuery, state: FSMContext):
     await state.set_state(Form.name)
     await callback.answer()
     await callback.message.answer(
-        "✨ <b>Как зовут получателя предсказания?</b>\n"
-        "Можно указать имя или забавное прозвище.",
+        "✨ <b>ШАГ 2 ИЗ 4</b>\n"
+        "━━━━━━━━━━━━━━━━━━\n"
+        "<b>Как зовут получателя предсказания?</b>\n"
+        "Напиши имя или забавное прозвище.",
         reply_markup=step_keyboard("back:mode"),
         parse_mode="HTML",
     )
@@ -302,8 +483,9 @@ async def back_mode(callback: CallbackQuery, state: FSMContext):
     await callback.answer()
     await state.set_state(Form.mode)
     await callback.message.answer(
-        "🎁 Для кого готовим предсказание?",
+        "🎁 <b>ШАГ 1 ИЗ 4</b>\nДля кого готовим предсказание?",
         reply_markup=mode_keyboard(),
+        parse_mode="HTML",
     )
 
 
@@ -312,8 +494,9 @@ async def back_name(callback: CallbackQuery, state: FSMContext):
     await callback.answer()
     await state.set_state(Form.name)
     await callback.message.answer(
-        "Как зовут получателя предсказания?",
+        "✨ <b>ШАГ 2 ИЗ 4</b>\nКак зовут получателя предсказания?",
         reply_markup=step_keyboard("back:mode"),
+        parse_mode="HTML",
     )
 
 
@@ -322,8 +505,9 @@ async def back_year(callback: CallbackQuery, state: FSMContext):
     await callback.answer()
     await state.set_state(Form.year)
     await callback.message.answer(
-        "Как прошёл 2026 год? Что было хорошего, смешного или неожиданного?",
+        "📜 <b>ШАГ 3 ИЗ 4</b>\nКак прошёл 2026 год? Что было хорошего или смешного?",
         reply_markup=step_keyboard("back:name"),
+        parse_mode="HTML",
     )
 
 
@@ -336,7 +520,9 @@ async def get_name(message: Message, state: FSMContext):
     await state.update_data(name=value[:50])
     await state.set_state(Form.year)
     await message.answer(
-        "📜 <b>Как прошёл твой 2026 год?</b>\n"
+        "📜 <b>ШАГ 3 ИЗ 4</b>\n"
+        "━━━━━━━━━━━━━━━━━━\n"
+        "<b>Как прошёл твой 2026 год?</b>\n"
         "Расскажи в двух словах: что было хорошего, смешного или неожиданного?",
         reply_markup=step_keyboard("back:name"),
         parse_mode="HTML",
@@ -352,68 +538,92 @@ async def get_year(message: Message, state: FSMContext):
     await state.update_data(year=value[:400])
     await state.set_state(Form.dream)
     await message.answer(
-        "✨ <b>А о чём ты мечтаешь в 2027 году?</b>\n"
+        "✨ <b>ШАГ 4 ИЗ 4</b>\n"
+        "━━━━━━━━━━━━━━━━━━\n"
+        "<b>О чём ты мечтаешь в 2027 году?</b>\n"
         "Напиши желание — Дед Мороз добавит его в предсказание.",
         reply_markup=step_keyboard("back:year"),
         parse_mode="HTML",
     )
 
 
-async def run_prediction(message: Message, state: FSMContext, dream_text: str):
-    uid = message.from_user.id
-    if uid in active_users:
+# ---------- GENERATION ----------
+
+async def run_prediction(message: Message, state: FSMContext, dream_text: str, user_id: int):
+    if user_id in active_users:
         await message.answer("🎅 Дед Мороз уже готовит твоё предсказание. Подожди немного!")
         return
 
-    now = time.monotonic()
-    remaining = USER_COOLDOWN_SECONDS - (now - last_generation.get(uid, 0))
-    if remaining > 0:
-        await message.answer(f"🎄 Следующее предсказание можно получить через {int(remaining) + 1} сек.")
+    used_today = usage_today(user_id)
+    if used_today >= DAILY_FREE_LIMIT:
+        await message.answer(
+            "🎁 <b>На сегодня волшебные силы закончились!</b>\n\n"
+            f"Ты уже получил {DAILY_FREE_LIMIT} предсказаний. Загляни завтра за новой порцией магии. ✨",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+                [InlineKeyboardButton(text="👥  ПРИГЛАСИТЬ ДРУЗЕЙ", callback_data="menu:invite")],
+                [InlineKeyboardButton(text="🏠  ГЛАВНОЕ МЕНЮ", callback_data="menu:home")],
+            ]),
+            parse_mode="HTML",
+        )
         return
 
-    active_users.add(uid)
+    last_time = last_generation_at(user_id)
+    remaining = USER_COOLDOWN_SECONDS - (int(time.time()) - last_time)
+    if last_time and remaining > 0:
+        await message.answer(f"❄️ Подожди ещё {remaining} сек. — Дед Мороз готовит волшебство.")
+        return
+
+    active_users.add(user_id)
     try:
         data = await state.get_data()
         await state.update_data(dream=dream_text[:400])
-        progress = await message.answer("🎅 Дед Мороз листает волшебную книгу…\n✨ Это займёт немного времени.")
-        result = await generate_prediction(data, dream_text)
-
-        await state.clear()
-        last_generation[uid] = time.monotonic()
-        await progress.edit_text(
-            "🎅 <b>ТВОЁ ПРЕДСКАЗАНИЕ НА 2027 ГОД</b>\n\n"
-            + result
-            + "\n\n❄️ <i>Шуточное предсказание. Пусть год будет добрым!</i>",
-            reply_markup=result_keyboard(),
+        progress = await message.answer(
+            "🎅 <b>ДЕД МОРОЗ ОТКРЫВАЕТ ВОЛШЕБНУЮ КНИГУ…</b>\n\n"
+            "✨ Перебираю снежинки и готовлю твоё предсказание.",
             parse_mode="HTML",
         )
+        result, model = await generate_prediction(data, dream_text)
+
+        record_successful_generation(user_id)
+        await state.clear()
+
+        safe_result = html.escape(result)
+        await progress.edit_text(
+            "🎄 <b>ТВОЁ ПРЕДСКАЗАНИЕ НА 2027 ГОД</b>\n"
+            "━━━━━━━━━━━━━━━━━━\n\n"
+            f"🎅 {safe_result}\n\n"
+            "━━━━━━━━━━━━━━━━━━\n"
+            "❄️ <i>Пусть 2027 год принесёт радость, удачу и чудеса!</i>",
+            reply_markup=result_keyboard(user_id, result),
+            parse_mode="HTML",
+        )
+        logging.info("Prediction delivered to user %s using %s", user_id, model)
 
     except Exception:
         logging.exception("Prediction generation failed")
         await state.set_state(Form.dream)
         await message.answer(
-            "У волшебной книги временно пропала связь. Попробуем ещё раз?",
-            reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-                [InlineKeyboardButton(text="🔁 Повторить", callback_data="retry_prediction")],
-                [InlineKeyboardButton(text=BTN_CANCEL, callback_data="cancel")],
-            ]),
+            "🌨 <b>Волшебная книга временно недоступна.</b>\n"
+            "Твоё желание сохранено. Попробуем ещё раз?",
+            reply_markup=retry_keyboard(),
+            parse_mode="HTML",
         )
     finally:
-        active_users.discard(uid)
+        active_users.discard(user_id)
 
 
-@dp.callback_query(F.data == "retry_prediction")
+@dp.callback_query(F.data == "retry")
 async def retry_prediction(callback: CallbackQuery, state: FSMContext):
-    await callback.answer()
+    await callback.answer("Пробуем ещё раз…")
     if await state.get_state() != Form.dream.state:
-        await callback.message.answer("Начни новое предсказание кнопкой в меню.")
+        await callback.message.answer("Начни новое предсказание через главное меню.")
         return
     data = await state.get_data()
     dream_text = data.get("dream")
     if not dream_text:
-        await callback.message.answer("Не нашёл последнее желание. Начни новое предсказание.")
+        await callback.message.answer("Последнее желание не найдено. Начни новое предсказание.")
         return
-    await run_prediction(callback.message, state, dream_text)
+    await run_prediction(callback.message, state, dream_text, callback.from_user.id)
 
 
 @dp.message(Form.dream, F.text)
@@ -422,21 +632,36 @@ async def get_dream(message: Message, state: FSMContext):
     if not value:
         await message.answer("Напиши, о чём мечтаешь в 2027 году.")
         return
-    await run_prediction(message, state, value)
+    await run_prediction(message, state, value, message.from_user.id)
+
+
+# ---------- FALLBACK FOR UNEXPECTED MESSAGES ----------
+
+@dp.message()
+async def fallback_message(message: Message, state: FSMContext):
+    current_state = await state.get_state()
+    if current_state:
+        await message.answer("Пожалуйста, отправь ответ текстом или воспользуйся кнопками ниже.")
+    else:
+        await message.answer(
+            "🎅 Я на связи! Выбери действие в главном меню.",
+            reply_markup=menu_keyboard(),
+        )
 
 
 async def main():
     global client, bot_username
 
     if not BOT_TOKEN or not GEMINI_API_KEY:
-        raise SystemExit("Set BOT_TOKEN and GEMINI_API_KEY first.")
+        raise SystemExit("Set BOT_TOKEN and GEMINI_API_KEY in Railway Variables.")
 
+    init_db()
     client = genai.Client(api_key=GEMINI_API_KEY)
 
     async with Bot(BOT_TOKEN) as bot:
         me = await bot.get_me()
         bot_username = me.username or ""
-        logging.info("Starting Telegram bot @%s", bot_username)
+        logging.info("Starting Ded Moroz bot @%s", bot_username)
         await dp.start_polling(bot)
 
 
