@@ -128,6 +128,7 @@ async def _generate_voice_realtime_mp3(
     voice: str = "marin",
     instructions: str = "",
     safety_identifier: Optional[str] = None,
+    model: Optional[str] = None,
 ) -> bytes:
     """Create a short Russian voice note using the current Realtime audio API."""
     if not OPENAI_API_KEY:
@@ -136,7 +137,8 @@ async def _generate_voice_realtime_mp3(
 
     allowed = {"alloy", "ash", "ballad", "coral", "echo", "sage", "shimmer", "verse", "marin", "cedar"}
     voice = voice if voice in allowed else "marin"
-    uri = f"wss://api.openai.com/v1/realtime?model={OPENAI_REALTIME_MODEL}"
+    selected_model = model or OPENAI_REALTIME_MODEL
+    uri = f"wss://api.openai.com/v1/realtime?model={selected_model}"
     headers = {"Authorization": f"Bearer {OPENAI_API_KEY}"}
     if safety_identifier:
         headers["OpenAI-Safety-Identifier"] = safety_identifier[:128]
@@ -161,7 +163,7 @@ async def _generate_voice_realtime_mp3(
             "type": "session.update",
             "session": {
                 "type": "realtime",
-                "model": OPENAI_REALTIME_MODEL,
+                "model": selected_model,
                 "output_modalities": ["audio"],
                 "audio": {
                     "output": {
@@ -229,16 +231,34 @@ async def generate_voice_mp3(
     if not OPENAI_API_KEY:
         raise RuntimeError("OPENAI_API_KEY is not configured")
 
-    try:
-        return await _generate_voice_realtime_mp3(
-            text, voice, instructions, safety_identifier
-        )
-    except Exception as realtime_error:
-        fallback_model = os.getenv(
-            "OPENAI_SPEECH_FALLBACK_MODEL", "gpt-4o-mini-tts"
-        ).strip()
-        if not fallback_model:
-            raise
+    realtime_errors = []
+    realtime_models = [
+        OPENAI_REALTIME_MODEL,
+        os.getenv("OPENAI_REALTIME_FALLBACK_MODEL", "gpt-realtime-2.1").strip(),
+    ]
+    for realtime_model in dict.fromkeys(model for model in realtime_models if model):
+        try:
+            return await _generate_voice_realtime_mp3(
+                text,
+                voice,
+                instructions,
+                safety_identifier,
+                model=realtime_model,
+            )
+        except Exception as exc:
+            realtime_errors.append(f"{realtime_model}: {str(exc)[:180]}")
+            logging.warning(
+                "Realtime voice model %s failed: %s",
+                realtime_model,
+                str(exc)[:220],
+            )
+
+    realtime_error = RuntimeError("; ".join(realtime_errors) or "No Realtime model configured")
+    fallback_model = os.getenv(
+        "OPENAI_SPEECH_FALLBACK_MODEL", "gpt-4o-mini-tts"
+    ).strip()
+    if not fallback_model:
+        raise realtime_error
 
         def _speech_fallback():
             allowed = {
