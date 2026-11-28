@@ -475,7 +475,7 @@ async def _perform_draw(bot, db):
     if _setting(db, "contest_open", "0") == "1" and now <= deadline:
         return {"status": "still_open"}
     # A participant enters the draw only after the row is confirmed in Google Sheets.
-    await sync_pending_entries(db)
+    # Sync is performed by the 15-minute dispatcher and by the manual admin command.
     pending = db.execute(
         "SELECT COUNT(*) AS n FROM parent_entries WHERE status='eligible' AND sheet_synced=0"
     ).fetchone()["n"]
@@ -570,6 +570,9 @@ async def daily_dispatch_loop(bot, db, admin_ids):
                 hour, minute = 10, 0
             if (now.hour, now.minute) >= (hour, minute):
                 await _deliver_daily(bot, db, now.date())
+            if time.time() - last_sync > 900:
+                await sync_pending_entries(db)
+                last_sync = time.time()
             if now >= _parse_local(CONTEST_DRAW_AT):
                 if _setting(db, "contest_empty_draw_checked", "0") != "1":
                     draw_result = await _perform_draw(bot, db)
@@ -610,9 +613,6 @@ async def daily_dispatch_loop(bot, db, admin_ids):
                                 )
                             except Exception:
                                 logging.exception("Could not send empty-draw notice to admin %s", admin_id)
-            if time.time() - last_sync > 900:
-                await sync_pending_entries(db)
-                last_sync = time.time()
         except Exception:
             logging.exception("Daily dispatch loop error")
         await asyncio.sleep(30)
@@ -1145,6 +1145,7 @@ def register_enhancements(dp, bot, db, admin_ids, is_admin):
     async def draw_winner(message: Message):
         if not is_admin(message.from_user.id):
             return
+        await sync_pending_entries(db)
         result = await _perform_draw(bot, db)
         if result["status"] == "sync_pending":
             await message.answer(
