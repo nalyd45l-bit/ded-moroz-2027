@@ -101,7 +101,7 @@ GitHub Actions публикует папку `webapp/` через GitHub Pages. 
 | `OPENAI_TEXT_MODEL` | `gpt-6.2-astra` | Модель текстовой генерации |
 | `OPENAI_IMAGE_MODEL` | `gpt-image-2.6-flare` | Генерация изображений |
 | `OPENAI_REALTIME_MODEL` | `gpt-realtime-2.1-mini` | Генерация голосовых сообщений |
-| `OPENAI_TRANSCRIBE_MODEL` | `gpt-4o-mini-transcribe` | Распознавание голосовых сообщений |
+| `OPENAI_TRANSCRIBE_MODEL` | `gpt-transcribe` | Распознавание голосовых сообщений на русском языке |
 | `TALK_DAILY_LIMIT` | `30` | Максимум реплик в голосовом/текстовом разговоре в сутки |
 | `ENABLE_IMAGE_GENERATION` | `false` | Разрешить администратору включать генерацию картинок |
 | `IMAGE_DAILY_LIMIT` | `3` | Лимит открыток на пользователя в сутки, максимум 3 |
