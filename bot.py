@@ -2479,7 +2479,7 @@ async def get_year(message: Message, state: FSMContext):
 
 # ---------- GENERATION ----------
 
-async def run_prediction(message: Message, state: FSMContext, dream_text: str, user_id: int):
+async def run_prediction(message: Message, state: FSMContext, dream_text: str, user_id: int, voice_reply=False):
     if user_id in active_users:
         await message.answer("🎅 Дед Мороз уже готовит твоё предсказание. Подожди немного!")
         return
@@ -2536,6 +2536,27 @@ async def run_prediction(message: Message, state: FSMContext, dream_text: str, u
             reply_markup=result_keyboard(user_id, result),
             parse_mode="HTML",
         )
+        if voice_reply and has_openai() and media_usage_today(user_id, "voice") < VOICE_DAILY_LIMIT:
+            try:
+                voice_name = get_user_voice(user_id)
+                spoken_text = (
+                    "Хо-хо-хо! Это Дед Мороз. Пусть впереди будет много добрых открытий, "
+                    "весёлых приключений и поводов улыбаться!"
+                    if "реб" in (data.get("mode") or "").lower()
+                    else result[:1300]
+                )
+                mp3 = await generate_voice_mp3(
+                    spoken_text,
+                    VOICE_CATALOG[voice_name]["style"],
+                    voice_name,
+                )
+                await message.answer_voice(
+                    BufferedInputFile(mp3, filename="ded-moroz-prediction.mp3"),
+                    caption="🎙 Голосовое предсказание Деда Мороза. Голос создан с помощью ИИ.",
+                )
+                record_media_generation(user_id, "voice", TTS_MODEL)
+            except Exception as exc:
+                logging.warning("Could not voice prediction for user %s: %s", user_id, str(exc)[:200])
         logging.info("Prediction delivered to user %s using %s", user_id, model)
 
     except Exception as exc:
@@ -2631,7 +2652,13 @@ async def voice_question_answer(message: Message, state: FSMContext):
         if current_state == Form.letter.state:
             await process_santa_letter(message, state, transcript[:1600])
         elif current_state == Form.dream.state:
-            await run_prediction(message, state, transcript[:400], message.from_user.id)
+            await message.answer(
+                "🎧 <b>Я услышал:</b> " + html.escape(transcript[:400]),
+                parse_mode="HTML",
+            )
+            await run_prediction(
+                message, state, transcript[:400], message.from_user.id, voice_reply=True
+            )
         else:
             if current_state is None:
                 await state.set_state(TalkForm.active)
