@@ -151,8 +151,6 @@ async def health(request: web.Request) -> web.Response:
         "ok": True,
         "service": "ded-moroz-miniapp",
         "webapp": WEBAPP_DIR.joinpath("index.html").is_file(),
-        "openai_configured": ai_provider.has_openai(),
-        "gemini_configured": ai_provider.has_gemini(),
     })
 
 
