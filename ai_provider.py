@@ -889,19 +889,45 @@ async def diagnose_ai_providers() -> dict:
             ),
             timeout=100,
         )
-        image_result = await run_probe(
-            "Gemini image",
-            asyncio.to_thread(
-                _generate_gemini_image_sync,
-                "A simple elegant blue and silver snowflake on a clean white background, no text.",
-                None,
-            ),
-            timeout=200,
-        )
-        gemini_result["image"] = {
-            "ok": image_result["ok"] and image_result["detail"] != "",
-            "detail": "Image API вернул изображение." if image_result["ok"] else image_result["detail"],
-        }
+        gemini_image_bytes = None
+        try:
+            gemini_image_bytes = await asyncio.wait_for(
+                asyncio.to_thread(
+                    _generate_gemini_image_sync,
+                    "A simple elegant blue and silver snowflake on a clean white background, no text.",
+                    None,
+                ),
+                timeout=200,
+            )
+            gemini_result["image"] = {
+                "ok": bool(gemini_image_bytes),
+                "detail": f"Image API вернул изображение ({len(gemini_image_bytes)} байт).",
+            }
+        except Exception as exc:
+            logging.exception("Gemini image diagnostic failed")
+            gemini_result["image"] = {
+                "ok": False,
+                "detail": f"{type(exc).__name__}: {str(exc)[:150]}",
+            }
+        if gemini_image_bytes:
+            gemini_result["video"] = await run_probe(
+                "Gemini Omni video",
+                asyncio.to_thread(
+                    _generate_gemini_video_sync,
+                    "Animate this blue and silver snowflake in a gentle elegant winter scene. "
+                    "Vertical 9:16, subtle motion, no text.",
+                    gemini_image_bytes,
+                    "5s",
+                    "360p",
+                    "9:16",
+                ),
+                timeout=360,
+            )
+        else:
+            gemini_result["video"] = {
+                "ok": False,
+                "detail": "Пропущено: сначала не прошла генерация тестового изображения.",
+            }
         audio_bytes = None
         try:
             audio_bytes = await asyncio.wait_for(
