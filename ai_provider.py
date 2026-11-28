@@ -8,19 +8,231 @@ import base64
 import json
 import logging
 import os
+import io
+import wave
+import urllib.error
+import urllib.request
 from typing import Optional
 
-OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "").strip()
+OPENAI_API_KEY = (
+    os.getenv("OPENAI_API_KEY", "").strip()
+    or os.getenv("CHATGPT_API_KEY", "").strip()
+)
+GEMINI_API_KEY = (
+    os.getenv("GEMINI_API_KEY", "").strip()
+    or os.getenv("GOOGLE_API_KEY", "").strip()
+    or os.getenv("GOOGLE_GEMINI_API_KEY", "").strip()
+)
 OPENAI_TEXT_MODEL = os.getenv("OPENAI_TEXT_MODEL", "gpt-6.2-astra").strip()
 OPENAI_IMAGE_MODEL = os.getenv("OPENAI_IMAGE_MODEL", "gpt-image-2.6-flare").strip()
 OPENAI_REALTIME_MODEL = os.getenv("OPENAI_REALTIME_MODEL", "gpt-realtime-2.1-mini").strip()
+
+GEMINI_TEXT_MODEL = os.getenv("GEMINI_TEXT_MODEL", "gemini-3.8-flash").strip()
+GEMINI_IMAGE_MODEL = os.getenv("GEMINI_IMAGE_MODEL", "gemini-nano-banana-2.1").strip()
+GEMINI_TTS_MODEL = os.getenv("GEMINI_TTS_MODEL", "gemini-3.8-flash-tts").strip()
+GEMINI_TTS_FALLBACK_MODEL = os.getenv(
+    "GEMINI_TTS_FALLBACK_MODEL", "gemini-3.8-flash-lite-tts"
+).strip()
+GEMINI_AUDIO_MODEL = os.getenv("GEMINI_AUDIO_MODEL", "gemini-4-hydrogen").strip()
 
 _TEXT_CLIENT = None
 _IMAGE_CLIENT = None
 
 
 def has_openai() -> bool:
+    """Whether an OpenAI API key is configured."""
     return bool(OPENAI_API_KEY)
+
+
+def has_gemini() -> bool:
+    """Whether a Gemini API key is configured."""
+    return bool(GEMINI_API_KEY)
+
+
+def has_ai() -> bool:
+    """True when at least one server-side AI API key is configured."""
+    return has_openai() or has_gemini()
+
+
+def _gemini_post(path: str, payload: dict, timeout: int = 100) -> dict:
+    if not GEMINI_API_KEY:
+        raise RuntimeError("No Google AI API key is configured")
+    url = "https://generativelanguage.googleapis.com/v1beta/" + path.lstrip("/")
+    body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    request = urllib.request.Request(
+        url,
+        data=body,
+        headers={
+            "Content-Type": "application/json",
+            "x-goog-api-key": GEMINI_API_KEY,
+            "Api-Revision": "2026-05-20",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            raw = response.read()
+    except urllib.error.HTTPError as exc:
+        raw = exc.read()
+        try:
+            details = json.loads(raw.decode("utf-8", errors="replace"))
+            detail = details.get("error", {}).get("message") or str(details)
+        except Exception:
+            detail = raw.decode("utf-8", errors="replace")
+        raise RuntimeError(f"Google AI API HTTP {exc.code}: {detail[:300]}") from exc
+    except Exception as exc:
+        raise RuntimeError(f"Google AI connection failed: {str(exc)[:250]}") from exc
+    try:
+        return json.loads(raw.decode("utf-8"))
+    except Exception as exc:
+        raise RuntimeError("Google AI returned an unreadable response") from exc
+
+
+def _gemini_interaction(payload: dict, timeout: int = 120) -> dict:
+    return _gemini_post("interactions", payload, timeout=timeout)
+
+
+def _interaction_text(response: dict) -> str:
+    direct = response.get("output_text")
+    if isinstance(direct, str) and direct.strip():
+        return direct.strip()
+    chunks = []
+    for step in response.get("steps", []) or []:
+        if step.get("type") != "model_output":
+            continue
+        for item in step.get("content", []) or []:
+            if item.get("type") == "text" and item.get("text"):
+                chunks.append(item["text"])
+    return "\n".join(chunks).strip()
+
+
+def _interaction_media(response: dict, media_type: str) -> bytes:
+    output = response.get(f"output_{media_type}") or {}
+    encoded = output.get("data") if isinstance(output, dict) else None
+    if not encoded:
+        for step in response.get("steps", []) or []:
+            if step.get("type") != "model_output":
+                continue
+            for item in step.get("content", []) or []:
+                if item.get("type") == media_type and item.get("data"):
+                    encoded = item["data"]
+    if not encoded:
+        raise RuntimeError(f"Google AI returned no {media_type} data")
+    try:
+        return base64.b64decode(encoded)
+    except Exception as exc:
+        raise RuntimeError(f"Google AI returned invalid {media_type} data") from exc
+
+
+def _generate_gemini_text_sync(
+    prompt: str,
+    instructions: str,
+) -> str:
+    response = _gemini_post(
+        f"models/{GEMINI_TEXT_MODEL}:generateContent",
+        {
+            "systemInstruction": {"parts": [{"text": instructions[:8000]}]},
+            "contents": [{"role": "user", "parts": [{"text": prompt[:12000]}]}],
+            "generationConfig": {"maxOutputTokens": 700},
+        },
+        timeout=90,
+    )
+    candidates = response.get("candidates") or []
+    parts = (candidates[0].get("content") or {}).get("parts") or [] if candidates else []
+    result = "\n".join(
+        part.get("text", "") for part in parts if isinstance(part, dict) and part.get("text")
+    ).strip()
+    if not result:
+        raise RuntimeError("Google AI returned an empty text response")
+    return result
+
+
+def _generate_gemini_image_sync(
+    prompt: str,
+    reference_image: Optional[bytes] = None,
+) -> bytes:
+    inputs = [{"type": "text", "text": prompt[:12000]}]
+    if reference_image:
+        inputs.append({
+            "type": "image",
+            "data": base64.b64encode(reference_image).decode("ascii"),
+            "mime_type": "image/jpeg",
+        })
+    response = _gemini_interaction({
+        "model": GEMINI_IMAGE_MODEL,
+        "input": inputs,
+    }, timeout=180)
+    return _interaction_media(response, "image")
+
+
+def _wav_to_mp3(wav_bytes: bytes) -> bytes:
+    import lameenc
+    with wave.open(io.BytesIO(wav_bytes), "rb") as source:
+        channels = source.getnchannels()
+        sample_width = source.getsampwidth()
+        sample_rate = source.getframerate()
+        pcm = source.readframes(source.getnframes())
+    if sample_width != 2 or channels not in (1, 2):
+        raise RuntimeError("Google TTS returned an unsupported WAV format")
+    encoder = lameenc.Encoder()
+    encoder.set_bit_rate(96)
+    encoder.set_in_sample_rate(sample_rate)
+    encoder.set_channels(channels)
+    encoder.set_quality(5)
+    return encoder.encode(pcm) + encoder.flush()
+
+
+_GEMINI_VOICES = {
+    "Zephyr", "Puck", "Charon", "Kore", "Fenrir", "Leda", "Orus", "Aoede",
+    "Callirrhoe", "Autonoe", "Enceladus", "Iapetus", "Umbriel", "Algieba",
+    "Despina", "Erinome", "Algenib", "Rasalgethi", "Laomedeia", "Achernar",
+    "Alnilam", "Schedar", "Gacrux", "Pulcherrima", "Achird",
+    "Zubenelgenubi", "Vindemiatrix", "Sadachbia", "Sadaltager", "Sulafat",
+}
+
+
+def _generate_gemini_voice_sync(
+    text: str,
+    voice: str,
+    instructions: str,
+) -> bytes:
+    selected_voice = voice if voice in _GEMINI_VOICES else "Charon"
+    errors = []
+    models = [GEMINI_TTS_MODEL, GEMINI_TTS_FALLBACK_MODEL]
+    for model in dict.fromkeys(name for name in models if name):
+        try:
+            response = _gemini_interaction({
+                "model": model,
+                "input": [{
+                    "type": "user_input",
+                    "content": [{
+                        "type": "text",
+                        "text": (text or "")[:1800],
+                        "annotations": [{
+                            "type": "speech_metadata",
+                            "style": (instructions or "Warm, clear, festive Russian storyteller voice.")[:700],
+                        }],
+                    }],
+                }],
+                "response_format": {
+                    "type": "audio",
+                    "mime_type": "audio/wav",
+                    "sample_rate": 24000,
+                },
+                "generation_config": {
+                    "speech_config": [{"voice": selected_voice}],
+                },
+            }, timeout=120)
+            audio = _interaction_media(response, "audio")
+            if audio.startswith(b"RIFF"):
+                return _wav_to_mp3(audio)
+            if audio.startswith(b"ID3") or (len(audio) > 2 and audio[0] == 0xFF and (audio[1] & 0xE0) == 0xE0):
+                return audio
+            raise RuntimeError("Google TTS returned an unknown audio format")
+        except Exception as exc:
+            errors.append(f"{model}: {str(exc)[:180]}")
+            logging.warning("Google TTS model %s failed: %s", model, str(exc)[:200])
+    raise RuntimeError("; ".join(errors) or "Google TTS is unavailable")
 
 
 def _client():
@@ -63,11 +275,28 @@ async def generate_text(
     instructions: str,
     safety_identifier: Optional[str] = None,
 ) -> tuple[str, str]:
-    text = await asyncio.wait_for(
-        asyncio.to_thread(_generate_text_sync, prompt, instructions, safety_identifier),
-        timeout=80,
-    )
-    return text, OPENAI_TEXT_MODEL
+    errors = []
+    if OPENAI_API_KEY:
+        try:
+            result = await asyncio.wait_for(
+                asyncio.to_thread(_generate_text_sync, prompt, instructions, safety_identifier),
+                timeout=80,
+            )
+            return result, OPENAI_TEXT_MODEL
+        except Exception as exc:
+            errors.append(f"OpenAI: {str(exc)[:180]}")
+            logging.warning("Primary text generator failed; trying backup: %s", str(exc)[:220])
+    if GEMINI_API_KEY:
+        try:
+            result = await asyncio.wait_for(
+                asyncio.to_thread(_generate_gemini_text_sync, prompt, instructions),
+                timeout=95,
+            )
+            return result, GEMINI_TEXT_MODEL
+        except Exception as exc:
+            errors.append(f"Google: {str(exc)[:180]}")
+            logging.warning("Backup text generator failed: %s", str(exc)[:220])
+    raise RuntimeError("All configured text generators failed: " + "; ".join(errors or ["no API key"]))
 
 
 def _generate_image_sync(
@@ -107,10 +336,26 @@ async def generate_image(
     reference_image: Optional[bytes] = None,
     safety_identifier: Optional[str] = None,
 ) -> bytes:
-    return await asyncio.wait_for(
-        asyncio.to_thread(_generate_image_sync, prompt, reference_image, safety_identifier),
-        timeout=150,
-    )
+    errors = []
+    if OPENAI_API_KEY:
+        try:
+            return await asyncio.wait_for(
+                asyncio.to_thread(_generate_image_sync, prompt, reference_image, safety_identifier),
+                timeout=150,
+            )
+        except Exception as exc:
+            errors.append(f"OpenAI: {str(exc)[:180]}")
+            logging.warning("Primary image generator failed; trying backup: %s", str(exc)[:220])
+    if GEMINI_API_KEY:
+        try:
+            return await asyncio.wait_for(
+                asyncio.to_thread(_generate_gemini_image_sync, prompt, reference_image),
+                timeout=190,
+            )
+        except Exception as exc:
+            errors.append(f"Google: {str(exc)[:180]}")
+            logging.warning("Backup image generator failed: %s", str(exc)[:220])
+    raise RuntimeError("All configured image generators failed: " + "; ".join(errors or ["no API key"]))
 
 
 def _pcm_to_mp3(pcm: bytes) -> bytes:
@@ -221,16 +466,12 @@ async def _generate_voice_realtime_mp3(
     return await asyncio.to_thread(_pcm_to_mp3, bytes(audio))
 
 
-async def generate_voice_mp3(
+async def _generate_openai_voice_mp3(
     text: str,
-    voice: str = "marin",
-    instructions: str = "",
-    safety_identifier: Optional[str] = None,
+    voice: str,
+    instructions: str,
+    safety_identifier: Optional[str],
 ) -> bytes:
-    """Generate character audio with Realtime models and a Speech API fallback."""
-    if not OPENAI_API_KEY:
-        raise RuntimeError("OPENAI_API_KEY is not configured")
-
     realtime_errors = []
     realtime_models = [
         OPENAI_REALTIME_MODEL,
@@ -239,72 +480,69 @@ async def generate_voice_mp3(
     for realtime_model in dict.fromkeys(model for model in realtime_models if model):
         try:
             audio_bytes = await _generate_voice_realtime_mp3(
-                text,
-                voice,
-                instructions,
-                safety_identifier,
-                model=realtime_model,
+                text, voice, instructions, safety_identifier, model=realtime_model,
             )
             if audio_bytes:
                 return audio_bytes
             raise RuntimeError("Realtime API returned an empty audio file")
         except Exception as exc:
-            realtime_errors.append(f"{realtime_model}: {str(exc)[:180]}")
-            logging.warning(
-                "Realtime voice model %s failed: %s",
-                realtime_model,
-                str(exc)[:220],
-            )
+            realtime_errors.append(f"{realtime_model}: {str(exc)[:150]}")
+            logging.warning("OpenAI realtime voice model %s failed: %s", realtime_model, str(exc)[:180])
 
-    realtime_error = RuntimeError("; ".join(realtime_errors) or "No Realtime model configured")
-    fallback_model = os.getenv(
-        "OPENAI_SPEECH_FALLBACK_MODEL", "gpt-4o-mini-tts"
-    ).strip()
-    if not fallback_model:
-        raise realtime_error
-
-    def _speech_fallback():
-        allowed = {
-            "alloy", "ash", "ballad", "coral", "echo", "fable",
-            "onyx", "nova", "sage", "shimmer", "verse", "marin", "cedar",
-        }
-        selected_voice = voice if voice in allowed else "marin"
-        params = {
-            "model": fallback_model,
-            "voice": selected_voice,
-            "input": (text or "")[:4096],
-            "response_format": "mp3",
-        }
-        if instructions:
-            params["instructions"] = instructions[:4096]
-        if safety_identifier:
-            params["extra_headers"] = {
-                "OpenAI-Safety-Identifier": safety_identifier[:128]
+    fallback_model = os.getenv("OPENAI_SPEECH_FALLBACK_MODEL", "gpt-4o-mini-tts").strip()
+    if fallback_model:
+        def _speech_fallback():
+            allowed = {
+                "alloy", "ash", "ballad", "coral", "echo", "fable",
+                "onyx", "nova", "sage", "shimmer", "verse", "marin", "cedar",
             }
-        response = _client().audio.speech.create(**params)
-        audio_bytes = response.read()
-        if not audio_bytes:
-            raise RuntimeError("Speech API returned an empty audio file")
-        return audio_bytes
+            selected_voice = voice if voice in allowed else "marin"
+            params = {
+                "model": fallback_model,
+                "voice": selected_voice,
+                "input": (text or "")[:4096],
+                "response_format": "mp3",
+            }
+            if instructions:
+                params["instructions"] = instructions[:4096]
+            if safety_identifier:
+                params["extra_headers"] = {"OpenAI-Safety-Identifier": safety_identifier[:128]}
+            response = _client().audio.speech.create(**params)
+            audio_bytes = response.read()
+            if not audio_bytes:
+                raise RuntimeError("Speech API returned an empty audio file")
+            return audio_bytes
+        try:
+            return await asyncio.wait_for(asyncio.to_thread(_speech_fallback), timeout=80)
+        except Exception as exc:
+            realtime_errors.append(f"Speech fallback: {str(exc)[:150]}")
+    raise RuntimeError("; ".join(realtime_errors) or "OpenAI voice generation failed")
 
-    try:
-        audio_bytes = await asyncio.wait_for(
-            asyncio.to_thread(_speech_fallback),
-            timeout=80,
-        )
-        logging.warning(
-            "Realtime TTS failed; Speech API fallback %s succeeded: %s",
-            fallback_model,
-            str(realtime_error)[:250],
-        )
-        return audio_bytes
-    except Exception as fallback_error:
-        raise RuntimeError(
-            "Realtime voice generation failed: "
-            + str(realtime_error)[:180]
-            + "; Speech API fallback failed: "
-            + str(fallback_error)[:180]
-        ) from fallback_error
+
+async def generate_voice_mp3(
+    text: str,
+    voice: str = "marin",
+    instructions: str = "",
+    safety_identifier: Optional[str] = None,
+) -> bytes:
+    """Generate speech automatically, falling back between OpenAI and Gemini."""
+    errors = []
+    if OPENAI_API_KEY:
+        try:
+            return await _generate_openai_voice_mp3(text, voice, instructions, safety_identifier)
+        except Exception as exc:
+            errors.append(f"OpenAI: {str(exc)[:180]}")
+            logging.warning("Primary voice generator failed; trying backup: %s", str(exc)[:220])
+    if GEMINI_API_KEY:
+        try:
+            return await asyncio.wait_for(
+                asyncio.to_thread(_generate_gemini_voice_sync, text, voice, instructions),
+                timeout=130,
+            )
+        except Exception as exc:
+            errors.append(f"Google: {str(exc)[:180]}")
+            logging.warning("Backup voice generator failed: %s", str(exc)[:220])
+    raise RuntimeError("All configured voice generators failed: " + "; ".join(errors or ["no API key"]))
 
 async def transcribe_audio(
     audio_data: bytes,
@@ -313,32 +551,70 @@ async def transcribe_audio(
 ) -> tuple[str, str]:
     model = os.getenv("OPENAI_TRANSCRIBE_MODEL", "gpt-transcribe").strip() or "gpt-transcribe"
     if model in {"whisper-1", "gpt-4o-transcribe", "gpt-4o-mini-transcribe", "gpt-4o-transcribe-diarize"}:
-        # Migrate old Railway variables automatically before the February 2027 shutdown.
         model = "gpt-transcribe"
     if not audio_data:
         raise RuntimeError("Telegram audio message was empty")
     if len(audio_data) > 25 * 1024 * 1024:
         raise RuntimeError("Audio exceeds the 25 MB transcription limit")
 
-    # Preserve the real extension and MIME type: Telegram voice notes are OGG,
-    # while forwarded audio messages may be MP3, M4A, WAV, FLAC or WEBM.
     safe_filename = os.path.basename(filename or "voice.ogg")
     if "." not in safe_filename:
         safe_filename += ".ogg"
     safe_content_type = content_type if content_type and content_type.startswith("audio/") else "audio/ogg"
+    errors = []
 
-    def _sync():
-        result = _client().audio.transcriptions.create(
-            model=model,
-            file=(safe_filename, audio_data, safe_content_type),
-            languages=["ru"],
-            prompt="Русская речь. Новогодняя тематика: Дед Мороз, Снегурочка, резиденция.",
-        )
-        return (getattr(result, "text", "") or "").strip()
-    text = await asyncio.wait_for(asyncio.to_thread(_sync), timeout=55)
-    if not text:
-        raise RuntimeError("OpenAI returned an empty transcript")
-    return text, model
+    if OPENAI_API_KEY:
+        def _openai_transcribe():
+            result = _client().audio.transcriptions.create(
+                model=model,
+                file=(safe_filename, audio_data, safe_content_type),
+                languages=["ru"],
+                prompt="Русская речь. Новогодняя тематика: Дед Мороз, Снегурочка, резиденция.",
+            )
+            return (getattr(result, "text", "") or "").strip()
+        try:
+            transcript = await asyncio.wait_for(asyncio.to_thread(_openai_transcribe), timeout=60)
+            if transcript:
+                return transcript, model
+            raise RuntimeError("OpenAI returned an empty transcript")
+        except Exception as exc:
+            errors.append(f"OpenAI: {str(exc)[:160]}")
+            logging.warning("Primary speech recognition failed; trying backup: %s", str(exc)[:200])
+
+    if GEMINI_API_KEY:
+        if len(audio_data) > 14 * 1024 * 1024:
+            errors.append("Google inline audio limit: send a shorter recording")
+        else:
+            def _gemini_transcribe():
+                response = _gemini_interaction({
+                    "model": GEMINI_AUDIO_MODEL,
+                    "input": [
+                        {
+                            "type": "text",
+                            "text": (
+                                "Точно распознай всю речь в аудиозаписи. Основной язык — русский. "
+                                "Верни только дословную расшифровку сказанного, без пояснений, "
+                                "заголовков и перевода. Если слышно несколько фраз, сохрани их порядок."
+                            ),
+                        },
+                        {
+                            "type": "audio",
+                            "data": base64.b64encode(audio_data).decode("ascii"),
+                            "mime_type": safe_content_type,
+                        },
+                    ],
+                }, timeout=90)
+                return _interaction_text(response)
+            try:
+                transcript = await asyncio.wait_for(asyncio.to_thread(_gemini_transcribe), timeout=100)
+                if transcript:
+                    return transcript, GEMINI_AUDIO_MODEL
+                raise RuntimeError("Google AI returned an empty transcript")
+            except Exception as exc:
+                errors.append(f"Google: {str(exc)[:160]}")
+                logging.warning("Backup speech recognition failed: %s", str(exc)[:200])
+
+    raise RuntimeError("All configured speech recognizers failed: " + "; ".join(errors or ["no API key"]))
 
 
 def openai_image_model_name() -> str:
