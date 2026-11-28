@@ -642,5 +642,158 @@ async def transcribe_audio(
     raise RuntimeError("All configured speech recognizers failed: " + "; ".join(errors or ["no API key"]))
 
 
+
+async def diagnose_ai_providers() -> dict:
+    """Run real, isolated text/image/TTS/STT probes for every configured provider.
+
+    This is an admin-only, paid diagnostic: it creates one small test image and
+    one short speech sample per configured provider, then transcribes that sample.
+    """
+    report = {}
+
+    async def run_probe(label, operation, timeout=120):
+        try:
+            value = await asyncio.wait_for(operation, timeout=timeout)
+            return {"ok": True, "detail": str(value)[:180]}
+        except Exception as exc:
+            logging.exception("AI diagnostic probe %s failed", label)
+            return {"ok": False, "detail": f"{type(exc).__name__}: {str(exc)[:150]}"}
+
+    if OPENAI_API_KEY:
+        openai_result = {}
+        openai_result["text"] = await run_probe(
+            "OpenAI text",
+            asyncio.to_thread(
+                _generate_text_sync,
+                "Ответь одним словом: готово.",
+                "Отвечай кратко и только по-русски.",
+                None,
+            ),
+            timeout=90,
+        )
+        image_result = await run_probe(
+            "OpenAI image",
+            asyncio.to_thread(
+                _generate_image_sync,
+                "A simple elegant blue and silver snowflake on a clean white background, no text.",
+                None,
+                None,
+            ),
+            timeout=180,
+        )
+        openai_result["image"] = {
+            "ok": image_result["ok"] and image_result["detail"] != "",
+            "detail": "Image API вернул изображение." if image_result["ok"] else image_result["detail"],
+        }
+        audio_bytes = None
+        try:
+            audio_bytes = await asyncio.wait_for(
+                _generate_openai_voice_mp3(
+                    "Проверка голосовой связи. Дед Мороз слышит тебя.",
+                    "marin",
+                    "Speak Russian clearly, warmly and naturally.",
+                    None,
+                ),
+                timeout=110,
+            )
+            openai_result["voice"] = {
+                "ok": bool(audio_bytes),
+                "detail": f"Создано аудио: {len(audio_bytes)} байт." if audio_bytes else "Пустой аудиофайл.",
+            }
+        except Exception as exc:
+            logging.exception("OpenAI TTS diagnostic failed")
+            openai_result["voice"] = {"ok": False, "detail": f"{type(exc).__name__}: {str(exc)[:150]}"}
+        if audio_bytes:
+            def _openai_stt():
+                result = _client().audio.transcriptions.create(
+                    model=os.getenv("OPENAI_TRANSCRIBE_MODEL", "gpt-transcribe").strip() or "gpt-transcribe",
+                    file=("miniapp-diagnostic.mp3", audio_bytes, "audio/mpeg"),
+                    languages=["ru"],
+                    prompt="Русская речь: проверка голосовой связи.",
+                )
+                return (getattr(result, "text", "") or "").strip()
+            openai_result["transcription"] = await run_probe(
+                "OpenAI transcription", asyncio.to_thread(_openai_stt), timeout=90
+            )
+        else:
+            openai_result["transcription"] = {
+                "ok": False, "detail": "Пропущено: сначала не прошла генерация голоса."
+            }
+        report["OpenAI"] = openai_result
+    else:
+        report["OpenAI"] = {"configured": False}
+
+    if GEMINI_API_KEY:
+        gemini_result = {}
+        gemini_result["text"] = await run_probe(
+            "Gemini text",
+            asyncio.to_thread(
+                _generate_gemini_text_sync,
+                "Ответь одним словом: готово.",
+                "Отвечай кратко и только по-русски.",
+            ),
+            timeout=100,
+        )
+        image_result = await run_probe(
+            "Gemini image",
+            asyncio.to_thread(
+                _generate_gemini_image_sync,
+                "A simple elegant blue and silver snowflake on a clean white background, no text.",
+                None,
+            ),
+            timeout=200,
+        )
+        gemini_result["image"] = {
+            "ok": image_result["ok"] and image_result["detail"] != "",
+            "detail": "Image API вернул изображение." if image_result["ok"] else image_result["detail"],
+        }
+        audio_bytes = None
+        try:
+            audio_bytes = await asyncio.wait_for(
+                asyncio.to_thread(
+                    _generate_gemini_voice_sync,
+                    "Проверка голосовой связи. Дед Мороз слышит тебя.",
+                    "Charon",
+                    "Speak Russian clearly, warmly and naturally.",
+                ),
+                timeout=140,
+            )
+            gemini_result["voice"] = {
+                "ok": bool(audio_bytes),
+                "detail": f"Создано аудио: {len(audio_bytes)} байт." if audio_bytes else "Пустой аудиофайл.",
+            }
+        except Exception as exc:
+            logging.exception("Gemini TTS diagnostic failed")
+            gemini_result["voice"] = {"ok": False, "detail": f"{type(exc).__name__}: {str(exc)[:150]}"}
+        if audio_bytes:
+            def _gemini_stt():
+                response = _gemini_interaction({
+                    "model": GEMINI_AUDIO_MODEL,
+                    "input": [
+                        {
+                            "type": "text",
+                            "text": "Точно распознай всю русскую речь. Верни только дословную расшифровку.",
+                        },
+                        {
+                            "type": "audio",
+                            "data": base64.b64encode(audio_bytes).decode("ascii"),
+                            "mime_type": "audio/mpeg",
+                        },
+                    ],
+                }, timeout=100)
+                return _interaction_text(response)
+            gemini_result["transcription"] = await run_probe(
+                "Gemini transcription", asyncio.to_thread(_gemini_stt), timeout=110
+            )
+        else:
+            gemini_result["transcription"] = {
+                "ok": False, "detail": "Пропущено: сначала не прошла генерация голоса."
+            }
+        report["Gemini"] = gemini_result
+    else:
+        report["Gemini"] = {"configured": False}
+
+    return report
+
 def openai_image_model_name() -> str:
     return OPENAI_IMAGE_MODEL
