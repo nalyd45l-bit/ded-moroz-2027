@@ -42,10 +42,7 @@ from ai_provider import (
 )
 
 BOT_TOKEN = os.getenv("BOT_TOKEN", "")
-WEBAPP_URL = os.getenv(
-    "WEBAPP_URL",
-    "https://nalyd45l-bit.github.io/ded-moroz-2027/",
-).strip()
+WEBAPP_URL = os.getenv("WEBAPP_URL", "").strip()
 
 MODEL_CANDIDATES = [OPENAI_TEXT_MODEL]
 MODEL_TIMEOUT_SECONDS = 80
