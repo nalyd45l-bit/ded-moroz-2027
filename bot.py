@@ -1901,10 +1901,19 @@ async def start(message: Message, state: FSMContext):
         referrer_id,
     )
     await state.clear()
-    # The welcome video is sent on every /start, not only on first registration.
-    if not await send_welcome_video(message):
+    # The menu must always appear, even if an old welcome-video file_id is invalid.
+    welcome_video_sent = False
+    try:
+        welcome_video_sent = await send_welcome_video(message)
+    except Exception:
+        logging.exception("Welcome video failed during /start; falling back to the main menu")
+    if not welcome_video_sent:
         await show_menu(message, state, first_visit=is_new)
-    await send_character_welcome_audio(message)
+    # Optional voice greetings must never block the /start flow or its menu.
+    try:
+        await send_character_welcome_audio(message)
+    except Exception:
+        logging.exception("Welcome voice messages failed during /start; the main menu remains available")
 
 
 @dp.message(Command("menu"))
