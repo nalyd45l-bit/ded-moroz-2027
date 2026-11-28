@@ -1283,11 +1283,14 @@ async def make_prediction_voice(callback: CallbackQuery):
             spoken_text,
             "Deep, warm, jolly elderly male storyteller, speaking Russian clearly and expressively, magical New Year atmosphere, gentle humorous pauses, like a kind Father Frost."
         )
-        await progress.delete()
         await callback.message.answer_voice(
             BufferedInputFile(mp3, filename="ded-moroz-prediction.mp3"),
             caption=f"🎅 Голосовое предсказание для {name}",
         )
+        try:
+            await progress.delete()
+        except Exception:
+            pass
         record_media_generation(user_id, "voice", TTS_MODEL)
     except Exception as exc:
         logging.exception("Prediction voice generation failed for user %s", user_id)
@@ -1331,7 +1334,6 @@ async def make_prediction_image(callback: CallbackQuery):
             saved["first_name"] or "друг",
             saved["mode"] or "Для взрослого",
         )
-        await progress.delete()
         await callback.message.answer_photo(
             BufferedInputFile(image_bytes, filename="ded-moroz-postcard.jpg"),
             caption=(
@@ -1344,6 +1346,10 @@ async def make_prediction_image(callback: CallbackQuery):
                 [InlineKeyboardButton(text="🏠  ГЛАВНОЕ МЕНЮ", callback_data="menu:home")],
             ]),
         )
+        try:
+            await progress.delete()
+        except Exception:
+            pass
         record_media_generation(user_id, "image", IMAGE_MODEL)
     except Exception as exc:
         logging.exception("Postcard image generation failed for user %s", user_id)
