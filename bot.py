@@ -7,6 +7,7 @@ import base64
 import io
 import random
 import asyncio
+import wave
 import logging
 import sqlite3
 import time
@@ -49,8 +50,97 @@ TTS_VOICE = os.getenv("TTS_VOICE", "Charon")
 IMAGE_MODEL = os.getenv("IMAGE_MODEL", "gemini-nano-banana-2.1")
 # Gemini Developer API image generation has no free tier. Keep it off by default.
 IMAGE_FEATURE_ENABLED = os.getenv("ENABLE_IMAGE_GENERATION", "false").strip().lower() in {"1", "true", "yes", "on"}
-VOICE_DAILY_LIMIT = 1
-IMAGE_DAILY_LIMIT = 1
+VOICE_DAILY_LIMIT = max(1, int(os.getenv("VOICE_DAILY_LIMIT", "1")))
+VOICE_PREVIEW_DAILY_LIMIT = max(0, int(os.getenv("VOICE_PREVIEW_DAILY_LIMIT", "2")))
+IMAGE_DAILY_LIMIT = max(0, int(os.getenv("IMAGE_DAILY_LIMIT", "1")))
+
+VOICE_CATALOG = {
+    "Charon": {
+        "label": "🎅 Дедушка Мороз",
+        "description": "глубокий, тёплый, спокойный",
+        "style": "Speak Russian as a warm, deep, mature fairytale storyteller. Slow, kind, festive, with a gentle theatrical smile and clear diction.",
+    },
+    "Algenib": {
+        "label": "🧔 Старый сказочник",
+        "description": "низкий, слегка хрипловатый",
+        "style": "Speak Russian slowly with a gravelly, rich storyteller delivery. Friendly, wise, theatrical, never frightening.",
+    },
+    "Gacrux": {
+        "label": "🧙 Мудрый волшебник",
+        "description": "зрелый, размеренный",
+        "style": "Speak Russian in a measured, wise, warm and magical storyteller style. Add gentle pauses and reassuring warmth.",
+    },
+    "Fenrir": {
+        "label": "🤩 Весёлый Дед",
+        "description": "энергичный, озорной",
+        "style": "Speak Russian with cheerful excitement, lively rhythm, playful emphasis and a big friendly laugh.",
+    },
+    "Puck": {
+        "label": "😂 Дед-хохотун",
+        "description": "бодрый, весёлый",
+        "style": "Speak Russian in an upbeat, humorous, friendly way. Bright energy, comic timing and playful pauses.",
+    },
+    "Aoede": {
+        "label": "❄️ Снегурочка",
+        "description": "мягкий, лёгкий",
+        "style": "Speak Russian gently and warmly, with a light, kind fairytale delivery and clear, unhurried phrasing.",
+    },
+    "Leda": {
+        "label": "🧚 Сказочная фея",
+        "description": "молодой, звонкий",
+        "style": "Speak Russian brightly and gently, with a youthful fairytale storyteller mood and expressive phrasing.",
+    },
+    "Zephyr": {
+        "label": "✨ Волшебный голос",
+        "description": "светлый, воздушный",
+        "style": "Speak Russian in a bright, light, magical and encouraging style, with soft cheerful energy.",
+    },
+    "Sadachbia": {
+        "label": "🎉 Дед-праздник",
+        "description": "живой, задорный",
+        "style": "Speak Russian with lively festive energy, playful emphasis and warm enthusiasm.",
+    },
+    "Sulafat": {
+        "label": "💖 Добрый сказочник",
+        "description": "мягкий, тёплый",
+        "style": "Speak Russian with a warm, gentle, affectionate storyteller delivery. Calm and reassuring.",
+    },
+}
+
+POSTCARD_STYLES = {
+    "classic": ("🎅 Классика с Дедом Морозом", "cinematic classic Russian winter fairytale, kind Ded Moroz in a rich red fur-trimmed coat, snowy pine forest, glowing lanterns, magical golden light"),
+    "sleigh": ("🦌 Сани и олени", "magnificent flying sleigh with reindeer above a sparkling snowy village at blue hour, jingling bells, magical northern lights, cinematic fantasy illustration"),
+    "luxury": ("👑 Золотая премиум", "luxury editorial holiday artwork, deep emerald and burgundy palette, elegant gold foil ornaments, refined gold snowflakes, premium embossed paper aesthetic"),
+    "cute": ("🧸 Милый мультфильм", "adorable high-end 3D animated storybook style, cute friendly snowman, tiny reindeer, smiling Ded Moroz, soft pastel winter palette"),
+    "funny": ("😂 Смешная открытка", "whimsical humorous New Year illustration, funny expressive Ded Moroz with an overstuffed gift sack, playful reindeer, charming visual joke, family friendly"),
+    "retro": ("📮 Ретро-открытка", "nostalgic mid-century Eastern European winter postcard illustration, hand-painted gouache, textured vintage paper, charming forest animals, classic festive mood"),
+    "romantic": ("💖 Романтическая", "dreamy romantic winter night, glowing snowy gazebo, warm fairy lights, elegant red scarf, soft snowfall, delicate cinematic illustration"),
+    "family": ("👨‍👩‍👧 Семейная", "heartwarming family-friendly winter scene, cozy wooden house, decorated fir tree, friendly Ded Moroz delivering gifts, warm windows, gentle snow"),
+}
+
+DAILY_SURPRISES = [
+    "🎁 Сегодня тебе официально разрешено съесть мандарин просто так. Без повода. Даже два!",
+    "❄️ Снежинка передала: кто-то сегодня обязательно скажет тебе что-то приятное.",
+    "🎅 Дед Мороз записал в книгу: в этом году ты заслужил один большой повод собой гордиться.",
+    "🦌 Олень проверил прогноз: вероятность улыбки сегодня — 100%.",
+    "✨ Твой секретный бонус дня — маленькая радость, которую ты сначала даже не заметишь.",
+    "🍊 Срочное распоряжение Деда Мороза: сделать паузу, выдохнуть и устроить себе уютные пять минут.",
+    "🔔 Колокольчики звенят к хорошим новостям. Дед Мороз плохого не посоветует!",
+    "🎄 Сегодня твоя задача — подарить кому-нибудь улыбку. За это начисляется +100 к новогодней магии.",
+    "☕ Снегурочка рекомендует: что-нибудь вкусное, тёплый напиток и никаких лишних переживаний.",
+    "🎁 В волшебном мешке для тебя спрятан сюрприз. Ищи его в обычных мелочах!",
+]
+
+SNOWBALL_MESSAGES = [
+    "🎱 Шар говорит: не откладывай радость на потом. Мандарины сами себя не съедят!",
+    "🔮 Очень вероятно, что тебя ждёт приятная неожиданность. Проверь сообщения и холодильник.",
+    "✨ Ответ туманный… но Дед Мороз уверен: у тебя получится лучше, чем ты думаешь.",
+    "🎅 Предсказание: в ближайшее время кто-то вспомнит о тебе с улыбкой.",
+    "🦌 Олень шепнул: удача уже рядом. Только не забудь открыть ей дверь!",
+    "❄️ Снежный шар видит уютный вечер, хорошие новости и минимум суеты.",
+    "🎁 Да! Самое время попробовать что-то новое. Даже если это новый вкус чая.",
+    "😂 Шар советует не спорить с Дедом Морозом. Он всё-таки с бородой и опытом.",
+]
 try:
     IMAGE_OFFER_CHANCE = min(1.0, max(0.0, float(os.getenv("IMAGE_OFFER_CHANCE", "0.25"))))
 except ValueError:
@@ -170,6 +260,29 @@ def init_db():
             created_at INTEGER NOT NULL
         )
     """)
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS user_preferences (
+            user_id INTEGER PRIMARY KEY,
+            tts_voice TEXT NOT NULL DEFAULT 'Charon',
+            updated_at INTEGER NOT NULL
+        )
+    """)
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS voice_preview_usage (
+            user_id INTEGER NOT NULL,
+            usage_date TEXT NOT NULL,
+            previews INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY (user_id, usage_date)
+        )
+    """)
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS daily_surprises (
+            user_id INTEGER NOT NULL,
+            surprise_date TEXT NOT NULL,
+            surprise_text TEXT NOT NULL,
+            PRIMARY KEY (user_id, surprise_date)
+        )
+    """)
     user_columns = {
         row["name"] for row in db.execute("PRAGMA table_info(users)").fetchall()
     }
@@ -178,6 +291,76 @@ def init_db():
             "ALTER TABLE users ADD COLUMN voice_greeting_sent INTEGER NOT NULL DEFAULT 0"
         )
     db.commit()
+
+
+def get_user_voice(user_id):
+    row = db.execute(
+        "SELECT tts_voice FROM user_preferences WHERE user_id = ?", (user_id,)
+    ).fetchone()
+    selected = row["tts_voice"] if row else TTS_VOICE
+    return selected if selected in VOICE_CATALOG else "Charon"
+
+
+def set_user_voice(user_id, voice_name):
+    if voice_name not in VOICE_CATALOG:
+        return
+    db.execute(
+        """INSERT INTO user_preferences (user_id, tts_voice, updated_at)
+           VALUES (?, ?, ?)
+           ON CONFLICT(user_id) DO UPDATE SET
+             tts_voice = excluded.tts_voice,
+             updated_at = excluded.updated_at""",
+        (user_id, voice_name, int(time.time())),
+    )
+    db.commit()
+
+
+def voice_preview_usage_today(user_id):
+    today = datetime.now(timezone.utc).date().isoformat()
+    row = db.execute(
+        "SELECT previews FROM voice_preview_usage WHERE user_id = ? AND usage_date = ?",
+        (user_id, today),
+    ).fetchone()
+    return int(row["previews"]) if row else 0
+
+
+def record_voice_preview(user_id):
+    today = datetime.now(timezone.utc).date().isoformat()
+    db.execute(
+        """INSERT INTO voice_preview_usage (user_id, usage_date, previews)
+           VALUES (?, ?, 1)
+           ON CONFLICT(user_id, usage_date)
+           DO UPDATE SET previews = previews + 1""",
+        (user_id, today),
+    )
+    db.commit()
+    record_media_generation(user_id, "voice_preview", TTS_MODEL)
+
+
+def get_daily_surprise(user_id):
+    today = datetime.now(timezone.utc).date().isoformat()
+    row = db.execute(
+        "SELECT surprise_text FROM daily_surprises WHERE user_id = ? AND surprise_date = ?",
+        (user_id, today),
+    ).fetchone()
+    if row:
+        return row["surprise_text"]
+    surprise = random.choice(DAILY_SURPRISES)
+    db.execute(
+        "INSERT INTO daily_surprises (user_id, surprise_date, surprise_text) VALUES (?, ?, ?)",
+        (user_id, today, surprise),
+    )
+    db.commit()
+    return surprise
+
+
+def load_sleigh_sound():
+    asset_path = Path(__file__).resolve().parent / "assets" / "sleigh_bells.ogg.b64"
+    try:
+        return base64.b64decode(asset_path.read_text(encoding="utf-8").strip())
+    except Exception:
+        logging.exception("Could not load sleigh-bells audio asset")
+        return b""
 
 
 def register_user(user_id, first_name, referrer_id=None):
@@ -378,53 +561,55 @@ def get_last_prediction(user_id):
     ).fetchone()
 
 
-def _generate_tts_mp3_sync(text, style):
-    response = client.models.generate_content(
+def _generate_tts_mp3_sync(text, style, voice_name=None):
+    selected_voice = voice_name if voice_name in VOICE_CATALOG else "Charon"
+    interaction = client.interactions.create(
         model=TTS_MODEL,
-        contents=f"Read aloud in this style: {style}. Speak Russian clearly.\n\n{text[:1800]}",
-        config=types.GenerateContentConfig(
-            response_modalities=["AUDIO"],
-            speech_config=types.SpeechConfig(
-                voice_config=types.VoiceConfig(
-                    prebuilt_voice_config=types.PrebuiltVoiceConfig(voice_name=TTS_VOICE)
-                )
-            ),
-        ),
+        input=[{
+            "type": "user_input",
+            "content": [{
+                "type": "text",
+                "text": text[:1800],
+                "annotations": [{
+                    "type": "speech_metadata",
+                    "style": style,
+                }],
+            }],
+        }],
+        response_format={"type": "audio"},
+        generation_config={
+            "speech_config": [{"voice": selected_voice}],
+        },
     )
-    audio_bytes = None
-    mime_type = "audio/L16;rate=24000"
-    for candidate in getattr(response, "candidates", []) or []:
-        candidate_content = getattr(candidate, "content", None)
-        for part in getattr(candidate_content, "parts", []) or []:
-            inline_data = getattr(part, "inline_data", None)
-            if inline_data and getattr(inline_data, "data", None):
-                audio_bytes = bytes(inline_data.data)
-                mime_type = getattr(inline_data, "mime_type", None) or mime_type
-                break
-        if audio_bytes:
-            break
-    if not audio_bytes:
+    audio_output = getattr(interaction, "output_audio", None)
+    audio_data = getattr(audio_output, "data", None) if audio_output else None
+    if not audio_data:
         raise RuntimeError("Gemini TTS returned no audio data")
-    sample_rate = 24000
-    for parameter in mime_type.split(";"):
-        parameter = parameter.strip()
-        if parameter.lower().startswith("rate="):
-            try:
-                sample_rate = int(parameter.split("=", 1)[1])
-            except (TypeError, ValueError):
-                pass
+
+    wav_bytes = base64.b64decode(audio_data)
+    with wave.open(io.BytesIO(wav_bytes), "rb") as wav_file:
+        channels = wav_file.getnchannels()
+        sample_width = wav_file.getsampwidth()
+        sample_rate = wav_file.getframerate()
+        pcm_data = wav_file.readframes(wav_file.getnframes())
+
+    if sample_width != 2 or channels not in (1, 2):
+        raise RuntimeError(
+            f"Unsupported Gemini TTS WAV format: {channels} channels, {sample_width * 8}-bit"
+        )
+
     encoder = lameenc.Encoder()
     encoder.set_bit_rate(96)
     encoder.set_in_sample_rate(sample_rate)
-    encoder.set_channels(1)
+    encoder.set_channels(channels)
     encoder.set_quality(5)
-    return encoder.encode(audio_bytes) + encoder.flush()
+    return encoder.encode(pcm_data) + encoder.flush()
 
 
-async def generate_voice_mp3(text, style):
+async def generate_voice_mp3(text, style, voice_name=None):
     return await asyncio.wait_for(
-        asyncio.to_thread(_generate_tts_mp3_sync, text, style),
-        timeout=55,
+        asyncio.to_thread(_generate_tts_mp3_sync, text, style, voice_name),
+        timeout=65,
     )
 
 
@@ -445,22 +630,30 @@ def _generate_image_sync(prompt):
     return base64.b64decode(image.data)
 
 
-async def generate_postcard_image(name, mode):
-    audience = "child-friendly, magical, warm and completely family-safe" if "ребён" in mode.lower() else "elegant, humorous, warm and suitable for adults"
+async def generate_postcard_image(name, mode, style_key="classic"):
+    style_label, style_prompt = POSTCARD_STYLES.get(
+        style_key, POSTCARD_STYLES["classic"]
+    )
+    audience = (
+        "child-friendly, magical, gentle, completely family-safe, no scary details"
+        if "ребён" in mode.lower()
+        else "warm, elegant, humorous, suitable for adults"
+    )
     prompt = (
-        "Create a beautiful premium vertical 3:4 New Year postcard illustration. "
-        "A kind, cinematic Father Frost / Ded Moroz in a rich red winter coat, "
-        "snow-covered fairytale forest, glowing golden lanterns, soft falling snow, "
-        "warm magical light, exquisite detailed illustration, polished professional "
-        "holiday greeting-card art. The recipient's first name is "
-        + name[:50] + ". Audience: " + audience + ". "
-        "Do not write any letters, words, numbers, logos or captions in the image. "
-        "No extra people, no frightening elements. Compose it as a beautiful "
-        "shareable New Year keepsake."
+        "Create a beautiful premium vertical 3:4 New Year greeting-card illustration. "
+        "Art direction: " + style_prompt + ". "
+        "Feature a kind, fictional Russian Ded Moroz / Father Frost with a rich red winter coat, "
+        "beautiful snow detail, cinematic composition, polished professional illustration, "
+        "rich lighting, exquisite textures and a clear focal subject. "
+        "Audience: " + audience + ". "
+        "The recipient is called " + name[:50] + ", but do not render any letters, words, "
+        "numbers, watermarks, logos or captions. Do not attempt to spell the name. "
+        "No extra fingers, distorted faces or frightening elements. "
+        "Make it look like a high-quality shareable holiday keepsake."
     )
     return await asyncio.wait_for(
         asyncio.to_thread(_generate_image_sync, prompt),
-        timeout=75,
+        timeout=90,
     )
 
 
@@ -477,10 +670,9 @@ async def send_personal_voice_greeting(message, first_name):
         "Ну что, начинаем наше маленькое новогоднее чудо?"
     )
     try:
-        mp3 = await generate_voice_mp3(
-            greeting,
-            "Deep, warm, jolly elderly male storyteller, speaking Russian slowly and clearly, festive and affectionate, like a friendly Father Frost greeting a new friend."
-        )
+        voice_name = get_user_voice(user_id)
+        voice_style = VOICE_CATALOG[voice_name]["style"]
+        mp3 = await generate_voice_mp3(greeting, voice_style, voice_name)
         await message.answer_voice(
             BufferedInputFile(mp3, filename="ded-moroz-greeting.mp3"),
             caption=f"🎅 Привет, {safe_name}! Это Дед Мороз.",
@@ -525,8 +717,11 @@ def admin_settings_text():
         f"🖼 Генерация AI-картинок: <b>{image_status}</b>\n"
         f"🎲 Вероятность предложения открытки: <b>{int(IMAGE_OFFER_CHANCE * 100)}%</b>\n"
         f"🤖 Основная текстовая модель: <code>{html.escape(MODEL_CANDIDATES[0])}</code>\n"
-        f"🎙 Модель голоса: <code>{html.escape(TTS_MODEL)}</code>\n\n"
-        "Лимиты защищают бесплатную квоту и не дают боту расходовать ресурсы бесконтрольно."
+        f"🎙 Модель голоса: <code>{html.escape(TTS_MODEL)}</code>\n"
+        f"🎭 Доступно голосов: <b>{len(VOICE_CATALOG)}</b>\n"
+        f"🖼 Лимит открыток: <b>{IMAGE_DAILY_LIMIT} в сутки</b>\n"
+        "💡 Для Nano Banana 2.1 ориентир цены 1K-картинки — около $0.0336.\n\n"
+        "Изображения отключены по умолчанию, чтобы не было неожиданных расходов."
     )
 
 
@@ -712,6 +907,11 @@ def menu_keyboard(user_id=None):
     # One large, separate inline button per row for a clean Telegram layout.
     rows = [
         [InlineKeyboardButton(text="🎁  СОЗДАТЬ ПРЕДСКАЗАНИЕ", callback_data="menu:predict")],
+        [InlineKeyboardButton(text="🖼  МАСТЕРСКАЯ ОТКРЫТОК", callback_data="menu:postcards")],
+        [InlineKeyboardButton(text="🎙  ВЫБРАТЬ ГОЛОС", callback_data="menu:voices")],
+        [InlineKeyboardButton(text="🎁  СЮРПРИЗ ДНЯ", callback_data="menu:surprise")],
+        [InlineKeyboardButton(text="🎱  СНЕЖНЫЙ ШАР", callback_data="menu:snowball")],
+        [InlineKeyboardButton(text="🔔  ЗВОН САНЕЙ", callback_data="menu:sleigh")],
         [InlineKeyboardButton(text="📚  МОЯ ИСТОРИЯ", callback_data="menu:history")],
         [InlineKeyboardButton(text="👤  МОЙ ПРОФИЛЬ", callback_data="menu:profile")],
         [InlineKeyboardButton(text="👥  ПРИГЛАСИТЬ ДРУЗЕЙ", callback_data="menu:invite")],
@@ -720,6 +920,51 @@ def menu_keyboard(user_id=None):
     if user_id is not None and is_admin(user_id):
         rows.append([InlineKeyboardButton(text="⚙️  АДМИН-ПАНЕЛЬ", callback_data="admin:home")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def voice_keyboard(user_id):
+    selected = get_user_voice(user_id)
+    rows = []
+    items = list(VOICE_CATALOG.items())
+    for index in range(0, len(items), 2):
+        row = []
+        for voice_name, details in items[index:index + 2]:
+            marker = "✅ " if voice_name == selected else ""
+            row.append(InlineKeyboardButton(
+                text=f"{marker}{details['label']}",
+                callback_data=f"voice:set:{voice_name}",
+            ))
+        rows.append(row)
+    rows.append([InlineKeyboardButton(text="🔊  ПРОСЛУШАТЬ ВЫБРАННЫЙ ГОЛОС", callback_data="voice:preview")])
+    rows.append([InlineKeyboardButton(text="🏠  ГЛАВНОЕ МЕНЮ", callback_data="menu:home")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def postcard_keyboard():
+    rows = []
+    items = list(POSTCARD_STYLES.items())
+    for index in range(0, len(items), 2):
+        row = []
+        for style_key, (label, _) in items[index:index + 2]:
+            row.append(InlineKeyboardButton(
+                text=label,
+                callback_data=f"postcard:{style_key}",
+            ))
+        rows.append(row)
+    rows.append([InlineKeyboardButton(text="🎙  ВЫБРАТЬ ГОЛОС ДЕДА МОРОЗА", callback_data="menu:voices")])
+    rows.append([InlineKeyboardButton(text="🏠  ГЛАВНОЕ МЕНЮ", callback_data="menu:home")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+async def send_sleigh_sound(message):
+    audio = load_sleigh_sound()
+    if not audio:
+        await message.answer("🔔 Колокольчики пока отдыхают. Попробуй позже!")
+        return
+    await message.answer_voice(
+        BufferedInputFile(audio, filename="sleigh-bells.ogg"),
+        caption="🔔 Слышишь? Это звенят колокольчики моих саней! Хо-хо-хо!",
+    )
 
 
 def mode_keyboard():
@@ -788,10 +1033,9 @@ def result_keyboard(user_id, result, offer_image=False):
     rows = [
         [InlineKeyboardButton(text="🎙  ПРОСЛУШАТЬ ПРЕДСКАЗАНИЕ", callback_data="media:voice")],
     ]
-    if offer_image:
-        rows.append([
-            InlineKeyboardButton(text="🖼  СОЗДАТЬ МОЮ НОВОГОДНЮЮ ОТКРЫТКУ", callback_data="media:image")
-        ])
+    rows.append([
+        InlineKeyboardButton(text="🖼  СОЗДАТЬ МОЮ НОВОГОДНЮЮ ОТКРЫТКУ", callback_data="menu:postcards")
+    ])
     rows.extend([
         [InlineKeyboardButton(text="🎁  ЕЩЁ ОДНО ПРЕДСКАЗАНИЕ", callback_data="menu:predict")],
         [InlineKeyboardButton(
@@ -863,8 +1107,10 @@ async def show_help(message: Message, state: FSMContext):
         "🎙 На вопросы анкеты можно отвечать текстом или голосовым сообщением.\n"
         "🎅 Дед Мороз создаст персональное шуточное предсказание.\n\n"
         f"🎁 Бесплатно можно получить до {DAILY_FREE_LIMIT} предсказаний в сутки.\n"
-        "🎙 Голосовое приветствие и голосовое предсказание доступны без оплаты в пределах лимита.\n"
-        "🖼 AI-генерация картинок отключена в бесплатном режиме, чтобы не было неожиданных расходов.\n"
+        "🎙 Можно выбрать один из нескольких голосов Деда Мороза и послушать пример.\n"
+        "🔔 При первом входе звучат колокольчики саней (их можно включить ещё раз в меню).\n"
+        "🎁 Каждый день ждёт новый сюрприз, а снежный шар выдаёт шуточные предсказания.\n"
+        "🖼 В мастерской есть 8 стилей открыток; генерация включается владельцем отдельно.\n"
         "🧸 Если выбираешь детский режим, анкету заполняет взрослый.\n"
         "🔒 Не отправляй пароли, адреса и другие личные данные.\n\n"
         "<i>Предсказания созданы для развлечения и не являются обещанием будущего.</i>",
@@ -995,6 +1241,8 @@ async def start(message: Message, state: FSMContext):
         referrer_id,
     )
     await show_menu(message, state, first_visit=is_new)
+    if is_new:
+        await send_sleigh_sound(message)
     if referral_accepted:
         await message.answer("🎁 Тебя пригласил друг! Приятно видеть тебя в нашей новогодней компании.")
 
@@ -1093,6 +1341,146 @@ async def menu_invite(callback: CallbackQuery, state: FSMContext):
     await callback.answer()
     await remove_inline_keyboard(callback)
     await show_invites(callback.message, callback.from_user.id, state)
+
+
+@dp.callback_query(F.data == "menu:voices")
+async def menu_voices(callback: CallbackQuery):
+    await callback.answer()
+    await remove_inline_keyboard(callback)
+    selected = get_user_voice(callback.from_user.id)
+    details = VOICE_CATALOG[selected]
+    await callback.message.answer(
+        "🎙 <b>ВЫБЕРИ ГОЛОС СВОЕГО ДЕДА МОРОЗА</b>\n"
+        "━━━━━━━━━━━━━━━━━━\n\n"
+        f"Сейчас выбран: <b>{details['label']}</b>\n"
+        f"<i>{details['description']}</i>\n\n"
+        "Выбирай персонажа, затем нажми «Прослушать выбранный голос». "
+        "Голос будет использоваться для приветствия и предсказаний.",
+        parse_mode="HTML",
+        reply_markup=voice_keyboard(callback.from_user.id),
+    )
+
+
+@dp.callback_query(F.data.startswith("voice:set:"))
+async def voice_set(callback: CallbackQuery):
+    voice_name = callback.data.split(":", 2)[2]
+    if voice_name not in VOICE_CATALOG:
+        await callback.answer("Такого голоса нет.", show_alert=True)
+        return
+    set_user_voice(callback.from_user.id, voice_name)
+    details = VOICE_CATALOG[voice_name]
+    await callback.answer("Голос выбран!")
+    await callback.message.edit_text(
+        "🎙 <b>ГОЛОС СОХРАНЁН</b>\n\n"
+        f"{details['label']}\n"
+        f"<i>{details['description']}</i>\n\n"
+        "Нажми кнопку ниже, чтобы услышать короткую пробу.",
+        parse_mode="HTML",
+        reply_markup=voice_keyboard(callback.from_user.id),
+    )
+
+
+@dp.callback_query(F.data == "voice:preview")
+async def voice_preview(callback: CallbackQuery):
+    user_id = callback.from_user.id
+    if voice_preview_usage_today(user_id) >= VOICE_PREVIEW_DAILY_LIMIT:
+        await callback.answer(
+            "На сегодня лимит пробных прослушиваний закончился. Завтра можно снова!",
+            show_alert=True,
+        )
+        return
+    if user_id in active_media:
+        await callback.answer("Дед Мороз уже записывает голос. Подожди немного!", show_alert=True)
+        return
+    voice_name = get_user_voice(user_id)
+    active_media.add(user_id)
+    try:
+        await callback.answer("🎙 Готовлю пробу голоса…")
+        sample = "<laugh> Хо-хо-хо! Привет, дорогой друг! Слышишь звон колокольчиков? Это я, Дедушка Мороз! Пусть в твоём доме будет радость!"
+        mp3 = await generate_voice_mp3(
+            sample,
+            VOICE_CATALOG[voice_name]["style"],
+            voice_name,
+        )
+        await callback.message.answer_voice(
+            BufferedInputFile(mp3, filename=f"voice-{voice_name.lower()}.mp3"),
+            caption=f"🎙 Проба голоса: {VOICE_CATALOG[voice_name]['label']}",
+        )
+        record_voice_preview(user_id)
+    except Exception as exc:
+        logging.exception("Voice preview failed for user %s", user_id)
+        record_generation_error(user_id, exc, TTS_MODEL)
+        await callback.message.answer("🌨 Не удалось создать пробу голоса. Попробуй позже.")
+    finally:
+        active_media.discard(user_id)
+
+
+@dp.callback_query(F.data == "menu:postcards")
+async def menu_postcards(callback: CallbackQuery):
+    await callback.answer()
+    await remove_inline_keyboard(callback)
+    if not IMAGE_FEATURE_ENABLED:
+        await callback.message.answer(
+            "🖼 <b>МАСТЕРСКАЯ ОТКРЫТОК</b>\n"
+            "━━━━━━━━━━━━━━━━━━\n\n"
+            "Мастерская уже готова, но генерация картинок пока выключена, "
+            "чтобы не создавать расходы без разрешения владельца.\n\n"
+            "Администратор может включить её в Railway переменной "
+            "<code>ENABLE_IMAGE_GENERATION=true</code>. "
+            "У генерации изображений нет бесплатного уровня Gemini API.",
+            parse_mode="HTML",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+                [InlineKeyboardButton(text="🎙  ВЫБРАТЬ ГОЛОС", callback_data="menu:voices")],
+                [InlineKeyboardButton(text="🏠  ГЛАВНОЕ МЕНЮ", callback_data="menu:home")],
+            ]),
+        )
+        return
+    await callback.message.answer(
+        "🖼 <b>НОВОГОДНЯЯ МАСТЕРСКАЯ ОТКРЫТОК</b>\n"
+        "━━━━━━━━━━━━━━━━━━\n\n"
+        "Выбери стиль — Дед Мороз нарисует персональную открытку. "
+        "Твоё имя появится в подписи к готовой картинке.\n\n"
+        f"Сегодня доступно открыток: <b>{max(0, IMAGE_DAILY_LIMIT - media_usage_today(callback.from_user.id, 'image'))}</b>.",
+        parse_mode="HTML",
+        reply_markup=postcard_keyboard(),
+    )
+
+
+@dp.callback_query(F.data == "menu:surprise")
+async def menu_surprise(callback: CallbackQuery):
+    await callback.answer()
+    surprise = get_daily_surprise(callback.from_user.id)
+    await callback.message.answer(
+        "🎁 <b>СЮРПРИЗ ОТ ДЕДА МОРОЗА</b>\n━━━━━━━━━━━━━━━━━━\n\n"
+        + html.escape(surprise)
+        + "\n\n<i>Загляни завтра — в мешке будет новый сюрприз!</i>",
+        parse_mode="HTML",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="🎱  СПРОСИТЬ СНЕЖНЫЙ ШАР", callback_data="menu:snowball")],
+            [InlineKeyboardButton(text="🏠  ГЛАВНОЕ МЕНЮ", callback_data="menu:home")],
+        ]),
+    )
+
+
+@dp.callback_query(F.data == "menu:snowball")
+async def menu_snowball(callback: CallbackQuery):
+    await callback.answer("Шар задумался…")
+    answer = random.choice(SNOWBALL_MESSAGES)
+    await callback.message.answer(
+        "🎱 <b>СНЕЖНЫЙ ШАР ПРЕДСКАЗАНИЙ</b>\n━━━━━━━━━━━━━━━━━━\n\n"
+        + html.escape(answer),
+        parse_mode="HTML",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="🔮  ЕЩЁ РАЗ", callback_data="menu:snowball")],
+            [InlineKeyboardButton(text="🏠  ГЛАВНОЕ МЕНЮ", callback_data="menu:home")],
+        ]),
+    )
+
+
+@dp.callback_query(F.data == "menu:sleigh")
+async def menu_sleigh(callback: CallbackQuery):
+    await callback.answer()
+    await send_sleigh_sound(callback.message)
 
 
 @dp.callback_query(F.data == "cancel")
@@ -1605,9 +1993,11 @@ async def make_prediction_voice(callback: CallbackQuery):
     try:
         await callback.answer("🎅 Дед Мороз готовит голосовое послание…")
         progress = await callback.message.answer("🎙 <b>Дед Мороз настраивает голос…</b>", parse_mode="HTML")
+        voice_name = get_user_voice(user_id)
         mp3 = await generate_voice_mp3(
             spoken_text,
-            "Deep, warm, jolly elderly male storyteller, speaking Russian clearly and expressively, magical New Year atmosphere, gentle humorous pauses, like a kind Father Frost."
+            VOICE_CATALOG[voice_name]["style"],
+            voice_name,
         )
         await callback.message.answer_voice(
             BufferedInputFile(mp3, filename="ded-moroz-prediction.mp3"),
@@ -1634,47 +2024,66 @@ async def make_prediction_voice(callback: CallbackQuery):
 
 @dp.callback_query(F.data == "media:image")
 async def make_prediction_image(callback: CallbackQuery):
-    user_id = callback.from_user.id
+    # Backward-compatible callback from old result messages.
+    await callback.answer()
     if not IMAGE_FEATURE_ENABLED:
-        await callback.answer(
-            "🖼 Генерация AI-картинок отключена, чтобы бот оставался бесплатным. Текст и голос доступны без оплаты.",
-            show_alert=True,
+        await callback.message.answer(
+            "🖼 Генерация открыток выключена. Администратор может включить её переменной "
+            "<code>ENABLE_IMAGE_GENERATION=true</code> в Railway.",
+            parse_mode="HTML",
         )
         return
-    if media_usage_today(user_id, "image") >= IMAGE_DAILY_LIMIT:
-        await callback.answer("🖼 На сегодня лимит открыток исчерпан. Загляни завтра!", show_alert=True)
+    await callback.message.answer(
+        "🖼 <b>Выбери стиль открытки:</b>",
+        parse_mode="HTML",
+        reply_markup=postcard_keyboard(),
+    )
+
+
+@dp.callback_query(F.data.startswith("postcard:"))
+async def generate_selected_postcard(callback: CallbackQuery):
+    user_id = callback.from_user.id
+    style_key = callback.data.split(":", 1)[1]
+    if style_key not in POSTCARD_STYLES:
+        await callback.answer("Неизвестный стиль открытки.", show_alert=True)
+        return
+    if not IMAGE_FEATURE_ENABLED:
+        await callback.answer("Генерация изображений сейчас выключена.", show_alert=True)
+        return
+    used = media_usage_today(user_id, "image")
+    if used >= IMAGE_DAILY_LIMIT:
+        await callback.answer("На сегодня лимит открыток исчерпан. Загляни завтра!", show_alert=True)
         return
     if user_id in active_media:
-        await callback.answer("Дед Мороз уже рисует твою открытку. Подожди немного!", show_alert=True)
+        await callback.answer("Дед Мороз уже рисует открытку. Подожди немного!", show_alert=True)
         return
 
     saved = get_last_prediction(user_id)
-    if not saved:
-        await callback.answer("Сначала получи предсказание.", show_alert=True)
-        return
+    name = (saved["first_name"] if saved else "") or callback.from_user.first_name or "друг"
+    mode = (saved["mode"] if saved else "") or "Для взрослого"
+    style_label = POSTCARD_STYLES[style_key][0]
 
     active_media.add(user_id)
     progress = None
     try:
-        await callback.answer("✨ Рисую твою открытку…")
+        await callback.answer("✨ Волшебная кисть уже работает…")
         progress = await callback.message.answer(
-            "🖼 <b>Дед Мороз рисует персональную открытку…</b>\n"
-            "<i>Это может занять немного времени.</i>",
+            f"🖼 <b>Создаю открытку: {html.escape(style_label)}</b>\n"
+            "<i>Сани уже выехали за снежинками. Это займёт немного времени…</i>",
             parse_mode="HTML",
         )
-        image_bytes = await generate_postcard_image(
-            saved["first_name"] or "друг",
-            saved["mode"] or "Для взрослого",
-        )
+        image_bytes = await generate_postcard_image(name, mode, style_key)
         await callback.message.answer_photo(
-            BufferedInputFile(image_bytes, filename="ded-moroz-postcard.jpg"),
+            BufferedInputFile(image_bytes, filename=f"ded-moroz-{style_key}.jpg"),
             caption=(
-                f"🎄 <b>Персональная открытка для {html.escape(saved['first_name'] or 'тебя')}!</b>\n"
-                "Отправь её друзьям и поделись новогодним настроением. ✨"
+                f"🎄 <b>Открытка для {html.escape(name)} готова!</b>\n"
+                f"✨ Стиль: {html.escape(style_label)}\n\n"
+                "Перешли картинку друзьям и подари им немного новогоднего настроения!"
             ),
             parse_mode="HTML",
             reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-                [InlineKeyboardButton(text="🎁  НОВОЕ ПРЕДСКАЗАНИЕ", callback_data="menu:predict")],
+                [InlineKeyboardButton(text="🖼  ЕЩЁ ОДНА ОТКРЫТКА", callback_data="menu:postcards")],
+                [InlineKeyboardButton(text="🎙  ПОСЛУШАТЬ ДЕДА МОРОЗА", callback_data="menu:voices")],
                 [InlineKeyboardButton(text="🏠  ГЛАВНОЕ МЕНЮ", callback_data="menu:home")],
             ]),
         )
