@@ -20,5 +20,15 @@ jobs:
         run: python -m compileall -q bot.py ai_provider.py enhancements.py miniapp_api.py tests
       - name: Import bot modules
         run: python -c "import ai_provider, bot, enhancements, miniapp_api; print('imports OK')"
+      - name: Check Mini App JavaScript syntax
+        run: |
+          python - <<'PY'
+          import re
+          from pathlib import Path
+          html = Path("webapp/index.html").read_text(encoding="utf-8")
+          scripts = re.findall(r"<script>(.*?)</script>", html, flags=re.DOTALL)
+          Path("/tmp/miniapp-inline.js").write_text("\\n".join(scripts), encoding="utf-8")
+          PY
+          node --check /tmp/miniapp-inline.js
       - name: Run smoke tests
         run: python -m unittest discover -s tests -v
