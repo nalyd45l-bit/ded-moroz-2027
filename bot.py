@@ -1,6 +1,7 @@
 # Install dependencies with: pip install -r requirements.txt
 import os
 import html
+import mimetypes
 import json
 import hashlib
 import re
@@ -1070,7 +1071,9 @@ def menu_keyboard(user_id=None):
             InlineKeyboardButton(text="🎁  СЮРПРИЗ ДНЯ", callback_data="menu:surprise"),
         ],
         [
-            InlineKeyboardButton(text="🎭  ГОЛОС ДЕДА МОРОЗА", callback_data="menu:voices"),
+            InlineKeyboardButton(text="🎭  ГОЛОСА ДЕДА МОРОЗА И СНЕГУРОЧКИ", callback_data="menu:voices"),
+        ],
+        [
             InlineKeyboardButton(text="👨‍👩‍👧  РОДИТЕЛЯМ", callback_data="menu:parents_info"),
         ],
         [
@@ -1279,6 +1282,74 @@ def retry_keyboard():
 
 # ---------- SCREENS ----------
 
+async def send_character_welcome_audio(message: Message):
+    """Send a short two-character greeting; cache Telegram file IDs to avoid repeat TTS costs."""
+    characters = [
+        (
+            "welcome_santa_voice_file_id",
+            "Charon",
+            "🎅 Дед Мороз",
+            "Хо-хо-хо! Добро пожаловать в нашу новогоднюю резиденцию! "
+            "Я Дед Мороз. Вместе со Снегурочкой мы приготовили для тебя сказки, "
+            "добрые истории и настоящую праздничную атмосферу. Выбирай, с чего начнём!",
+            "ded-moroz-welcome.mp3",
+            hashlib.sha256(b"ded-moroz-2027:welcome:santa").hexdigest(),
+        ),
+        (
+            "welcome_snegurochka_voice_file_id",
+            "Aoede",
+            "👸 Снегурочка",
+            "А я Снегурочка! Очень рада нашей встрече! Давай вместе загадаем желание, "
+            "послушаем волшебную сказку или просто поболтаем. Устраивайся поудобнее — "
+            "в нашей резиденции каждому рады!",
+            "snegurochka-welcome.mp3",
+            hashlib.sha256(b"ded-moroz-2027:welcome:snegurochka").hexdigest(),
+        ),
+    ]
+    text_fallbacks = []
+    for setting_key, voice_name, caption, script, filename, safety_id in characters:
+        cached_file_id = get_bot_setting(setting_key)
+        if cached_file_id:
+            try:
+                await message.answer_voice(
+                    voice=cached_file_id,
+                    caption=f"{caption}. Голос создан с помощью ИИ.",
+                )
+                continue
+            except Exception:
+                logging.warning("Cached welcome voice %s could not be sent; regenerating", setting_key)
+                set_bot_setting(setting_key, "")
+
+        if not has_openai():
+            text_fallbacks.append(f"{caption}: {script}")
+            continue
+
+        try:
+            mp3 = await generate_voice_mp3(
+                script,
+                VOICE_CATALOG[voice_name]["style"],
+                voice_name,
+                safety_identifier=safety_id,
+            )
+            sent = await message.answer_voice(
+                BufferedInputFile(mp3, filename=filename),
+                caption=f"{caption}. Голос создан с помощью ИИ.",
+            )
+            if sent.voice:
+                set_bot_setting(setting_key, sent.voice.file_id)
+            record_media_generation(message.from_user.id, "welcome_voice", TTS_MODEL)
+        except Exception as exc:
+            logging.warning("Could not create %s welcome voice: %s", setting_key, str(exc)[:250])
+            text_fallbacks.append(f"{caption}: {script}")
+
+    if text_fallbacks:
+        await message.answer(
+            "🎄 <b>ПРИВЕТСТВИЕ ИЗ РЕЗИДЕНЦИИ</b>\n\n"
+            + "\n\n".join(html.escape(item) for item in text_fallbacks),
+            parse_mode="HTML",
+        )
+
+
 async def send_welcome_video(message: Message):
     video_file_id = get_bot_setting("welcome_video_file_id")
     if not video_file_id:
@@ -1286,8 +1357,8 @@ async def send_welcome_video(message: Message):
     await message.answer_video(
         video=video_file_id,
         caption=(
-            "🎅 <b>Хо-хо-хо! Добро пожаловать в мою резиденцию!</b>\n"
-            "Я уже приготовил для тебя сказки, открытки и голосовые чудеса. Выбирай!"
+            "🎅👸 <b>Дед Мороз и Снегурочка приветствуют тебя!</b>\n"
+            "Смотри наше новогоднее приветствие, а затем выбирай приключение в резиденции."
         ),
         parse_mode="HTML",
         reply_markup=menu_keyboard(message.from_user.id),
@@ -1729,6 +1800,7 @@ async def start(message: Message, state: FSMContext):
     # The welcome video is sent on every /start, not only on first registration.
     if not await send_welcome_video(message):
         await show_menu(message, state, first_visit=is_new)
+    await send_character_welcome_audio(message)
 
 
 @dp.message(Command("menu"))
@@ -1808,11 +1880,12 @@ async def menu_welcome(callback: CallbackQuery):
     sent = await send_welcome_video(callback.message)
     if not sent:
         await callback.message.answer(
-            "🎬 Приветственное видео пока не загружено. Скоро Дед Мороз появится здесь!",
+            "🎬 Приветственное видео пока не загружено. Но Дед Мороз и Снегурочка уже готовы тебя поприветствовать!",
             reply_markup=InlineKeyboardMarkup(inline_keyboard=[
                 [InlineKeyboardButton(text="🏠  ГЛАВНОЕ МЕНЮ", callback_data="menu:home")],
             ]),
         )
+    await send_character_welcome_audio(callback.message)
 
 
 @dp.callback_query(F.data == "menu:predict")
@@ -1925,12 +1998,13 @@ async def menu_voices(callback: CallbackQuery):
     selected = get_user_voice(callback.from_user.id)
     details = VOICE_CATALOG[selected]
     await callback.message.answer(
-        "🎙 <b>ВЫБЕРИ ГОЛОС СВОЕГО ДЕДА МОРОЗА</b>\n"
+        "🎭 <b>ВЫБЕРИ ГОЛОС ПЕРСОНАЖА</b>\n"
         "━━━━━━━━━━━━━━━━━━\n\n"
         f"Сейчас выбран: <b>{details['label']}</b>\n"
         f"<i>{details['description']}</i>\n\n"
-        "Выбирай персонажа, затем нажми «Прослушать выбранный голос». "
-        "Голос будет использоваться для приветствия и предсказаний.",
+        "В каталоге есть Дед Мороз, Снегурочка и другие сказочные голоса. "
+        "Выбранный голос будет звучать в ответах и предсказаниях. "
+        "При запуске резиденции Дед Мороз и Снегурочка приветствуют вместе.",
         parse_mode="HTML",
         reply_markup=voice_keyboard(callback.from_user.id),
     )
@@ -2607,14 +2681,46 @@ async def get_dream(message: Message, state: FSMContext):
 
 
 async def transcribe_voice_message(message: Message):
-    telegram_file = await message.bot.get_file(message.voice.file_id)
+    media = message.voice or message.audio
+    if media is None:
+        raise RuntimeError("Telegram message does not contain voice or audio")
+    file_size = getattr(media, "file_size", None)
+    if file_size and file_size > 20 * 1024 * 1024:
+        raise RuntimeError("Аудиофайл больше 20 МБ. Отправь более короткое голосовое сообщение.")
+
+    telegram_file = await message.bot.get_file(media.file_id)
     downloaded = await message.bot.download_file(telegram_file.file_path)
     audio_data = downloaded.read()
     if not audio_data:
-        raise RuntimeError("Telegram voice message was empty")
-    return await provider_transcribe_audio(audio_data)
+        raise RuntimeError("Telegram audio message was empty")
+
+    if message.voice:
+        filename = "telegram-voice.ogg"
+        content_type = "audio/ogg"
+    else:
+        filename = getattr(media, "file_name", None) or Path(telegram_file.file_path).name
+        content_type = getattr(media, "mime_type", None) or mimetypes.guess_type(filename)[0] or "audio/mpeg"
+        if not content_type.startswith("audio/"):
+            content_type = mimetypes.guess_type(filename)[0] or "audio/mpeg"
+        extension = Path(filename).suffix.lower()
+        allowed_extensions = {".flac", ".mp3", ".mp4", ".mpeg", ".mpga", ".m4a", ".ogg", ".wav", ".webm"}
+        if extension not in allowed_extensions:
+            extension_by_mime = {
+                "audio/ogg": ".ogg",
+                "audio/mpeg": ".mp3",
+                "audio/mp4": ".m4a",
+                "audio/x-m4a": ".m4a",
+                "audio/wav": ".wav",
+                "audio/x-wav": ".wav",
+                "audio/flac": ".flac",
+                "audio/webm": ".webm",
+            }
+            filename = "telegram-audio" + extension_by_mime.get(content_type, ".ogg")
+
+    return await provider_transcribe_audio(audio_data, filename, content_type)
 
 
+@dp.message(F.audio)
 @dp.message(F.voice)
 async def voice_question_answer(message: Message, state: FSMContext):
     current_state = await state.get_state()
@@ -2648,7 +2754,7 @@ async def voice_question_answer(message: Message, state: FSMContext):
         await message.answer("Сначала заверши текущий шаг или открой главное меню командой /menu.")
         return
 
-    status = await message.answer("🎧 <b>Дед Мороз слушает и разбирает голосовое…</b>", parse_mode="HTML")
+    status = await message.answer("🎧 <b>Дед Мороз и Снегурочка слушают твоё голосовое…</b>", parse_mode="HTML")
     try:
         transcript, used_model = await transcribe_voice_message(message)
         logging.info("Voice input transcribed for user %s using %s", message.from_user.id, used_model)
