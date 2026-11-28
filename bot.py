@@ -2804,11 +2804,7 @@ async def voice_question_answer(message: Message, state: FSMContext):
             raise SkipHandler
 
     if current_state and current_state.startswith("ParentContestForm:"):
-        await message.answer(
-            "Для отдельной заявки родителей пока используй текстовый ввод. "
-            "В остальных разделах можно говорить голосом.",
-        )
-        return
+        raise SkipHandler
 
     if current_state and current_state.startswith("AdminForm:"):
         await message.answer("В админ-панели отправляй команды и тексты обычным сообщением.")
