@@ -161,7 +161,7 @@ def _generate_gemini_text_sync(
             "contents": [{"role": "user", "parts": [{"text": prompt[:12000]}]}],
             "generationConfig": {"maxOutputTokens": 700},
         },
-        timeout=90,
+        timeout=180,
     )
     candidates = response.get("candidates") or []
     parts = (candidates[0].get("content") or {}).get("parts") or [] if candidates else []
@@ -849,12 +849,57 @@ async def transcribe_audio(
 
 
 
-async def diagnose_ai_providers() -> dict:
-    """Run real, isolated text/image/TTS/STT probes for every configured provider.
+def _diagnostic_silent_wav() -> bytes:
+    """Create a tiny, valid WAV file so STT can be tested independently of TTS."""
+    output = io.BytesIO()
+    with wave.open(output, "wb") as audio:
+        audio.setnchannels(1)
+        audio.setsampwidth(2)
+        audio.setframerate(16000)
+        audio.writeframes(b"\x00\x00" * 16000)
+    return output.getvalue()
 
-    This is an admin-only, paid diagnostic: it creates one small test image and
-    one short speech sample per configured provider, then transcribes that sample.
-    """
+
+def _diagnostic_video_image() -> bytes:
+    """Create a vertical 9:16 winter test image without consuming image API quota."""
+    import struct
+    import zlib
+
+    width, height = 576, 1024
+    rows = []
+    for y in range(height):
+        row = bytearray([0])
+        for x in range(width):
+            dx = x - width // 2
+            dy = y - height // 2
+            distance = abs(dx)
+            snowflake = (
+                (distance <= 3 and abs(dy) < 230)
+                or (abs(dy) <= 3 and distance < 230)
+                or (abs(distance - abs(dy)) <= 3 and distance < 170 and abs(dy) < 170)
+            )
+            glow = max(0, 34 - (abs(dx) + abs(dy)) // 20)
+            if snowflake:
+                row.extend((224, 245, 255))
+            else:
+                row.extend((5 + glow // 3, 24 + glow, 55 + glow * 2))
+        rows.append(bytes(row))
+
+    def png_chunk(kind: bytes, data: bytes) -> bytes:
+        body = kind + data
+        return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body) & 0xFFFFFFFF)
+
+    raw = b"".join(rows)
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + png_chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+        + png_chunk(b"IDAT", zlib.compress(raw, 6))
+        + png_chunk(b"IEND", b"")
+    )
+
+
+async def diagnose_ai_providers() -> dict:
+    """Run independent provider probes; one failed feature never skips another."""
     report = {}
 
     async def run_probe(label, operation, timeout=120):
@@ -864,6 +909,9 @@ async def diagnose_ai_providers() -> dict:
         except Exception as exc:
             logging.exception("AI diagnostic probe %s failed", label)
             return {"ok": False, "detail": f"{type(exc).__name__}: {str(exc)[:150]}"}
+
+    diagnostic_audio = _diagnostic_silent_wav()
+    diagnostic_image = _diagnostic_video_image()
 
     if OPENAI_API_KEY:
         openai_result = {}
@@ -891,40 +939,34 @@ async def diagnose_ai_providers() -> dict:
             "ok": image_result["ok"] and image_result["detail"] != "",
             "detail": "Image API вернул изображение." if image_result["ok"] else image_result["detail"],
         }
-        audio_bytes = None
-        try:
-            audio_bytes = await asyncio.wait_for(
-                _generate_openai_voice_mp3(
-                    "Проверка голосовой связи. Дед Мороз слышит тебя.",
-                    "marin",
-                    "Speak Russian clearly, warmly and naturally.",
-                    None,
-                ),
-                timeout=110,
+        openai_result["voice"] = await run_probe(
+            "OpenAI TTS",
+            _generate_openai_voice_mp3(
+                "Проверка голосовой связи. Дед Мороз слышит тебя.",
+                "marin",
+                "Speak Russian clearly, warmly and naturally.",
+                None,
+            ),
+            timeout=120,
+        )
+
+        def _openai_stt():
+            result = _client().audio.transcriptions.create(
+                model=os.getenv("OPENAI_TRANSCRIBE_MODEL", "gpt-transcribe").strip() or "gpt-transcribe",
+                file=("diagnostic-silence.wav", diagnostic_audio, "audio/wav"),
+                languages=["ru"],
+                prompt="Это техническая проверка доступности распознавания речи.",
             )
-            openai_result["voice"] = {
-                "ok": bool(audio_bytes),
-                "detail": f"Создано аудио: {len(audio_bytes)} байт." if audio_bytes else "Пустой аудиофайл.",
-            }
-        except Exception as exc:
-            logging.exception("OpenAI TTS diagnostic failed")
-            openai_result["voice"] = {"ok": False, "detail": f"{type(exc).__name__}: {str(exc)[:150]}"}
-        if audio_bytes:
-            def _openai_stt():
-                result = _client().audio.transcriptions.create(
-                    model=os.getenv("OPENAI_TRANSCRIBE_MODEL", "gpt-transcribe").strip() or "gpt-transcribe",
-                    file=("miniapp-diagnostic.mp3", audio_bytes, "audio/mpeg"),
-                    languages=["ru"],
-                    prompt="Русская речь: проверка голосовой связи.",
-                )
-                return (getattr(result, "text", "") or "").strip()
-            openai_result["transcription"] = await run_probe(
-                "OpenAI transcription", asyncio.to_thread(_openai_stt), timeout=90
-            )
-        else:
-            openai_result["transcription"] = {
-                "ok": False, "detail": "Пропущено: сначала не прошла генерация голоса."
-            }
+            transcript = (getattr(result, "text", "") or "").strip()
+            if transcript:
+                return "API принял тестовый WAV. Ответ модели: " + transcript[:90]
+            return "API принял тестовый WAV; в нём нет речи, поэтому пустая расшифровка ожидаема."
+
+        openai_result["transcription"] = await run_probe(
+            "OpenAI transcription",
+            asyncio.to_thread(_openai_stt),
+            timeout=90,
+        )
         report["OpenAI"] = openai_result
     else:
         report["OpenAI"] = {"configured": False}
@@ -938,89 +980,71 @@ async def diagnose_ai_providers() -> dict:
                 "Ответь одним словом: готово.",
                 "Отвечай кратко и только по-русски.",
             ),
-            timeout=100,
+            timeout=190,
         )
-        gemini_image_bytes = None
-        try:
-            gemini_image_bytes = await asyncio.wait_for(
-                asyncio.to_thread(
-                    _generate_gemini_image_sync,
-                    "A simple elegant blue and silver snowflake on a clean white background, no text.",
-                    None,
-                ),
-                timeout=200,
+        gemini_image = await run_probe(
+            "Gemini image",
+            asyncio.to_thread(
+                _generate_gemini_image_sync,
+                "A simple elegant blue and silver snowflake on a clean white background, no text.",
+                None,
+            ),
+            timeout=220,
+        )
+        gemini_result["image"] = {
+            "ok": gemini_image["ok"] and gemini_image["detail"] != "",
+            "detail": "Image API вернул изображение." if gemini_image["ok"] else gemini_image["detail"],
+        }
+        gemini_result["video"] = await run_probe(
+            "Gemini Omni video",
+            asyncio.to_thread(
+                _generate_gemini_video_sync,
+                "Animate this blue and silver snowflake in a gentle elegant winter scene. "
+                "Vertical 9:16, subtle motion, no text.",
+                diagnostic_image,
+                "5s",
+                "360p",
+                "9:16",
+            ),
+            timeout=660,
+        )
+        gemini_result["voice"] = await run_probe(
+            "Gemini TTS",
+            asyncio.to_thread(
+                _generate_gemini_voice_sync,
+                "Проверка голосовой связи. Дед Мороз слышит тебя.",
+                "Charon",
+                "Speak Russian clearly, warmly and naturally.",
+            ),
+            timeout=150,
+        )
+
+        def _gemini_stt():
+            response = _gemini_interaction({
+                "model": GEMINI_AUDIO_MODEL,
+                "input": [
+                    {
+                        "type": "text",
+                        "text": "Это техническая проверка доступности аудиовхода. Если речи нет, ответь коротко: речи нет.",
+                    },
+                    {
+                        "type": "audio",
+                        "data": base64.b64encode(diagnostic_audio).decode("ascii"),
+                        "mime_type": "audio/wav",
+                    },
+                ],
+            }, timeout=160)
+            answer = _interaction_text(response)
+            return (
+                "Gemini API принял тестовый WAV; проверка подключения успешна. "
+                + (("Ответ модели: " + answer[:80]) if answer else "Речи в тестовом файле нет.")
             )
-            gemini_result["image"] = {
-                "ok": bool(gemini_image_bytes),
-                "detail": f"Image API вернул изображение ({len(gemini_image_bytes)} байт).",
-            }
-        except Exception as exc:
-            logging.exception("Gemini image diagnostic failed")
-            gemini_result["image"] = {
-                "ok": False,
-                "detail": f"{type(exc).__name__}: {str(exc)[:150]}",
-            }
-        if gemini_image_bytes:
-            gemini_result["video"] = await run_probe(
-                "Gemini Omni video",
-                asyncio.to_thread(
-                    _generate_gemini_video_sync,
-                    "Animate this blue and silver snowflake in a gentle elegant winter scene. "
-                    "Vertical 9:16, subtle motion, no text.",
-                    gemini_image_bytes,
-                    "5s",
-                    "360p",
-                    "9:16",
-                ),
-                timeout=660,
-            )
-        else:
-            gemini_result["video"] = {
-                "ok": False,
-                "detail": "Пропущено: сначала не прошла генерация тестового изображения.",
-            }
-        audio_bytes = None
-        try:
-            audio_bytes = await asyncio.wait_for(
-                asyncio.to_thread(
-                    _generate_gemini_voice_sync,
-                    "Проверка голосовой связи. Дед Мороз слышит тебя.",
-                    "Charon",
-                    "Speak Russian clearly, warmly and naturally.",
-                ),
-                timeout=140,
-            )
-            gemini_result["voice"] = {
-                "ok": bool(audio_bytes),
-                "detail": f"Создано аудио: {len(audio_bytes)} байт." if audio_bytes else "Пустой аудиофайл.",
-            }
-        except Exception as exc:
-            logging.exception("Gemini TTS diagnostic failed")
-            gemini_result["voice"] = {"ok": False, "detail": f"{type(exc).__name__}: {str(exc)[:150]}"}
-        if audio_bytes:
-            def _gemini_stt():
-                response = _gemini_interaction({
-                    "model": GEMINI_AUDIO_MODEL,
-                    "input": [
-                        {
-                            "type": "text",
-                            "text": "Точно распознай всю русскую речь. Верни только дословную расшифровку.",
-                        },
-                        {
-                            "type": "audio",
-                            "data": base64.b64encode(audio_bytes).decode("ascii"),
-                            "mime_type": "audio/mpeg",
-                        },
-                    ],
-                }, timeout=100)
-                return _interaction_text(response)
-            gemini_result["transcription"] = await run_probe(
-                "Gemini transcription", asyncio.to_thread(_gemini_stt), timeout=110
-            )
-        else:
-            gemini_result["transcription"] = {
-                "ok": False, "detail": "Пропущено: сначала не прошла генерация голоса."
-            }
+
+        gemini_result["transcription"] = await run_probe(
+            "Gemini audio input",
+            asyncio.to_thread(_gemini_stt),
+            timeout=180,
+        )
         report["Gemini"] = gemini_result
     else:
         report["Gemini"] = {"configured": False}
