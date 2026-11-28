@@ -645,6 +645,9 @@
     let discardRecording=false;
     let recordingStartedAt=0;
     let recordingTimer=null;
+    let pendingRecordingBlob=null;
+    let pendingRecordingUrl=null;
+
     function renderTalk(){
       const history=(appData&&appData.talk_history)||[];
       let bubbles=history.map(m=>'<div class="bubble '+(m.role==="user"?"user":"assistant")+'">'+esc(m.content)+'</div>').join("");
@@ -657,10 +660,14 @@
             '<div class="chat-compose"><textarea class="field" id="chat-text" rows="1" maxlength="1200" placeholder="Расскажи о своём желании…"></textarea>'+
             '<button class="mic" id="mic" type="button" aria-label="Записать голосовое" title="Записать голосовое">🎙</button>'+
             '<button class="btn" id="chat-send" type="button" aria-label="Отправить">➤</button></div>'+
-            '<div class="recording-dock" id="recording-dock"><div class="recording-head"><span class="recording-label"><i class="record-dot"></i> Идёт запись</span><span class="record-timer" id="record-timer">00:00</span></div>'+
-              '<div class="waveform" aria-hidden="true">'+Array.from({length:31},()=>'<i></i>').join("")+'</div>'+
-              '<div class="record-actions"><button class="btn secondary" id="record-cancel" type="button">Отмена</button><button class="btn" id="record-send" type="button">✓ Отправить голос</button></div></div>'+
-            '<div class="chat-status" id="chat-status">Нажми на микрофон, чтобы записать сообщение. Голос можно прослушать перед отправкой.</div>'+
+            '<div class="recording-dock" id="recording-dock">'+
+              '<div class="recording-head"><span class="recording-label" id="recording-label"><i class="record-dot"></i> Идёт запись</span><span class="record-timer" id="record-timer">00:00</span></div>'+
+              '<div class="waveform" id="record-wave" aria-hidden="true">'+Array.from({length:31},()=>'<i></i>').join("")+'</div>'+
+              '<div class="record-preview" id="record-preview" hidden><audio id="record-audio" controls preload="metadata"></audio></div>'+
+              '<div class="record-actions" id="record-actions"><button class="btn secondary" id="record-cancel" type="button">Отмена</button><button class="btn" id="record-stop" type="button">✓ Готово</button></div>'+
+              '<div class="record-actions" id="preview-actions" hidden><button class="btn secondary" id="record-retry" type="button">↻ Перезаписать</button><button class="btn" id="record-send" type="button">➤ Отправить голос</button></div>'+
+            '</div>'+
+            '<div class="chat-status" id="chat-status">Нажми на микрофон, чтобы записать сообщение. Перед отправкой можно прослушать запись.</div>'+
             '<div class="chat-tools"><button id="chat-reset" type="button">Очистить историю разговора</button></div>'+
           '</div></div>');
       const list=document.getElementById("chat-list");list.scrollTop=list.scrollHeight;
@@ -672,8 +679,10 @@
         if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();sendChatText();}
       });
       document.getElementById("mic").addEventListener("click",toggleRecording);
-      document.getElementById("record-send").addEventListener("click",()=>stopRecording(true));
-      document.getElementById("record-cancel").addEventListener("click",()=>stopRecording(false));
+      document.getElementById("record-stop").addEventListener("click",finishRecording);
+      document.getElementById("record-send").addEventListener("click",sendRecordedVoice);
+      document.getElementById("record-cancel").addEventListener("click",cancelRecording);
+      document.getElementById("record-retry").addEventListener("click",()=>{cancelRecording();toggleRecording();});
       document.getElementById("chat-reset").addEventListener("click",async()=>{
         if(!confirm("Очистить историю разговора с Дедом Морозом?"))return;
         try{await api("chat-reset");appData.talk_history=[];renderTalk();showToast("История очищена.");}
@@ -685,15 +694,18 @@
       el.textContent=message;el.classList.toggle("error",!!isError);
     }
     function appendBubble(role,text,audio,mimeType="audio/mpeg"){
-      const list=document.getElementById("chat-list");if(!list)return;
+      const list=document.getElementById("chat-list");if(!list)return null;
       const el=document.createElement("div");el.className="bubble "+(role==="user"?"user":"assistant");
-      el.textContent=text;
+      const content=document.createElement("div");content.textContent=text;el.appendChild(content);
       if(audio){
         const player=document.createElement("audio");player.controls=true;player.preload="none";
         player.src="data:"+mimeType+";base64,"+audio;el.appendChild(player);
         const meta=document.createElement("span");meta.className="bubble-meta";meta.textContent=role==="user"?"Твоё голосовое":"Голос Деда Мороза";el.appendChild(meta);
+      }else if(role==="assistant"&&"speechSynthesis" in window){
+        const button=document.createElement("button");button.className="speak-btn";button.type="button";button.textContent="🔊 Озвучить на устройстве";
+        button.addEventListener("click",()=>speakOnDevice(text));el.appendChild(button);
       }
-      list.appendChild(el);list.scrollTop=list.scrollHeight;
+      list.appendChild(el);list.scrollTop=list.scrollHeight;return el;
     }
     async function sendChatText(){
       const field=document.getElementById("chat-text");const text=field.value.trim();if(!text)return;
@@ -703,10 +715,15 @@
       const send=document.getElementById("chat-send"),mic=document.getElementById("mic");
       if(send)send.disabled=true;if(mic)mic.disabled=true;
       setChatStatus(payload.audio?"Передаю твоё голосовое Деду Морозу…":"Дед Мороз читает твоё сообщение…");
+      let userBubble=null;
       if(payload.text)appendBubble("user",payload.text);
+      else if(payload.audio)userBubble=appendBubble("user","Голосовое сообщение",payload.audio,payload.mimeType||"audio/webm");
       try{
         const result=await api("chat",payload);
-        if(payload.audio&&result.transcript)appendBubble("user",result.transcript,payload.audio,payload.mimeType||"audio/webm");
+        if(userBubble&&result.transcript){
+          const transcript=document.createElement("small");transcript.className="bubble-meta";
+          transcript.textContent="Распознано: "+result.transcript;userBubble.appendChild(transcript);
+        }
         appendBubble("assistant",result.reply,result.audio);
         setChatStatus(result.voice_error||"Ответ готов. Я рядом — можешь продолжать разговор.",!!result.voice_error);
         appData.talk_history=result.history||[];
@@ -714,8 +731,8 @@
       finally{if(send)send.disabled=false;if(mic)mic.disabled=false;}
     }
     async function toggleRecording(){
-      const mic=document.getElementById("mic");
-      if(recording){stopRecording(true);return;}
+      if(recording){finishRecording();return;}
+      if(pendingRecordingBlob){setChatStatus("Сначала отправь, перезапиши или отмени готовое голосовое.");return;}
       if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia||!window.MediaRecorder){
         setChatStatus("Запись недоступна в этом браузере. Можно отправить сообщение текстом.",true);return;
       }
@@ -726,39 +743,95 @@
           if(MediaRecorder.isTypeSupported(candidate)){mime=candidate;break;}
         }
         mediaRecorder=new MediaRecorder(mediaStream,mime?{mimeType:mime}:undefined);
-        recordedChunks=[];discardRecording=false;mediaRecorder.ondataavailable=e=>{if(e.data&&e.data.size)recordedChunks.push(e.data);};
-        mediaRecorder.onstop=async()=>{
-          const recorder=mediaRecorder;const blob=new Blob(recordedChunks,{type:recorder&&recorder.mimeType||"audio/webm"});
-          const type=(blob.type||"audio/webm").split(";")[0];
-          if(!discardRecording&&blob.size){
-            setChatStatus("Голосовое записано. Отправляю на распознавание…");
-            const base64=await blobToBase64(blob);await sendChat({audio:base64,mimeType:type});
-          }else if(discardRecording){setChatStatus("Запись отменена.");}
+        recordedChunks=[];discardRecording=false;
+        mediaRecorder.ondataavailable=e=>{if(e.data&&e.data.size)recordedChunks.push(e.data);};
+        mediaRecorder.onstop=()=>{
+          const recorder=mediaRecorder;
+          const blob=new Blob(recordedChunks,{type:recorder&&recorder.mimeType||"audio/webm"});
           if(mediaStream){mediaStream.getTracks().forEach(t=>t.stop());mediaStream=null;}
           recordedChunks=[];mediaRecorder=null;
+          if(discardRecording||!blob.size){
+            const dock=document.getElementById("recording-dock");if(dock)dock.classList.remove("active");
+            setChatStatus("Запись отменена.");return;
+          }
+          pendingRecordingBlob=blob;
+          if(pendingRecordingUrl)URL.revokeObjectURL(pendingRecordingUrl);
+          pendingRecordingUrl=URL.createObjectURL(blob);
+          const preview=document.getElementById("record-preview");
+          const audio=document.getElementById("record-audio");
+          const label=document.getElementById("recording-label");
+          const wave=document.getElementById("record-wave");
+          const actions=document.getElementById("record-actions");
+          const previewActions=document.getElementById("preview-actions");
+          const timer=document.getElementById("record-timer");
+          if(preview)preview.hidden=false;if(audio)audio.src=pendingRecordingUrl;
+          if(label)label.textContent="Голосовое готово к отправке";
+          if(wave)wave.hidden=true;if(actions)actions.hidden=true;if(previewActions)previewActions.hidden=false;
+          if(timer)timer.textContent="Готово";
+          setChatStatus("Прослушай запись. Если всё хорошо — отправь её Деду Морозу.");
         };
         mediaRecorder.start(250);recording=true;recordingStartedAt=Date.now();
         const dock=document.getElementById("recording-dock");if(dock)dock.classList.add("active");
-        if(mic){mic.classList.add("recording");mic.textContent="●";}
+        const preview=document.getElementById("record-preview");if(preview)preview.hidden=true;
+        const wave=document.getElementById("record-wave");if(wave)wave.hidden=false;
+        const actions=document.getElementById("record-actions");if(actions)actions.hidden=false;
+        const previewActions=document.getElementById("preview-actions");if(previewActions)previewActions.hidden=true;
+        const label=document.getElementById("recording-label");if(label)label.innerHTML='<i class="record-dot"></i> Идёт запись';
+        const mic=document.getElementById("mic");if(mic){mic.classList.add("recording");mic.textContent="●";}
         const timer=document.getElementById("record-timer");
         clearInterval(recordingTimer);recordingTimer=setInterval(()=>{
           if(timer){const seconds=Math.floor((Date.now()-recordingStartedAt)/1000);timer.textContent=String(Math.floor(seconds/60)).padStart(2,"0")+":"+String(seconds%60).padStart(2,"0");}
         },250);
-        setChatStatus("Говори спокойно — я слушаю. Нажми «Отправить голос», когда закончишь.");
+        setChatStatus("Говори спокойно — я слушаю. Нажми «Готово», когда закончишь.");
       }catch(e){
         if(mediaStream){mediaStream.getTracks().forEach(t=>t.stop());mediaStream=null;}
         setChatStatus("Не удалось включить микрофон. Разреши доступ к микрофону в Telegram.",true);
       }
     }
-    function stopRecording(send=true){
-      if(mediaRecorder&&recording){
-        discardRecording=!send;recording=false;clearInterval(recordingTimer);recordingTimer=null;
-        const dock=document.getElementById("recording-dock");if(dock)dock.classList.remove("active");
-        const mic=document.getElementById("mic");if(mic){mic.classList.remove("recording");mic.textContent="🎙";}
+    function finishRecording(){
+      if(!recording||!mediaRecorder)return;
+      discardRecording=false;recording=false;clearInterval(recordingTimer);recordingTimer=null;
+      const mic=document.getElementById("mic");if(mic){mic.classList.remove("recording");mic.textContent="🎙";}
+      if(mediaRecorder.state!=="inactive")mediaRecorder.stop();
+    }
+    function cancelRecording(){
+      if(recording&&mediaRecorder){
+        discardRecording=true;recording=false;clearInterval(recordingTimer);recordingTimer=null;
         if(mediaRecorder.state!=="inactive")mediaRecorder.stop();
-      }else if(mediaStream){
-        mediaStream.getTracks().forEach(t=>t.stop());mediaStream=null;
+      }else{
+        clearPendingRecording();
+        const dock=document.getElementById("recording-dock");if(dock)dock.classList.remove("active");
+        setChatStatus("Запись отменена.");
       }
+      const mic=document.getElementById("mic");if(mic){mic.classList.remove("recording");mic.textContent="🎙";}
+    }
+    function clearPendingRecording(){
+      if(pendingRecordingUrl){URL.revokeObjectURL(pendingRecordingUrl);pendingRecordingUrl=null;}
+      pendingRecordingBlob=null;
+      const audio=document.getElementById("record-audio");if(audio){audio.pause();audio.removeAttribute("src");audio.load();}
+    }
+    function stopRecording(discard=true){
+      if(recording&&mediaRecorder){
+        discardRecording=discard;recording=false;clearInterval(recordingTimer);recordingTimer=null;
+        if(mediaRecorder.state!=="inactive")mediaRecorder.stop();
+      }
+      if(discard){
+        clearPendingRecording();
+        const dock=document.getElementById("recording-dock");if(dock)dock.classList.remove("active");
+      }
+      if(mediaStream){mediaStream.getTracks().forEach(t=>t.stop());mediaStream=null;}
+      const mic=document.getElementById("mic");if(mic){mic.classList.remove("recording");mic.textContent="🎙";}
+    }
+    async function sendRecordedVoice(){
+      if(!pendingRecordingBlob)return;
+      const blob=pendingRecordingBlob;
+      const mime=(blob.type||"audio/webm").split(";")[0];
+      try{
+        const base64=await blobToBase64(blob);
+        clearPendingRecording();
+        const dock=document.getElementById("recording-dock");if(dock)dock.classList.remove("active");
+        await sendChat({audio:base64,mimeType:mime});
+      }catch(e){setChatStatus("Не удалось подготовить запись. Попробуй ещё раз.",true);}
     }
     async function blobToBase64(blob){
       const buffer=await blob.arrayBuffer();const bytes=new Uint8Array(buffer);let binary="";
