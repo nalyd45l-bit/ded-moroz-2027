@@ -220,9 +220,14 @@ async def generate_voice_mp3(
 
 
 async def transcribe_audio(audio_data: bytes) -> tuple[str, str]:
+    model = os.getenv("OPENAI_TRANSCRIBE_MODEL", "gpt-transcribe").strip() or "gpt-transcribe"
+    if model in {"whisper-1", "gpt-4o-transcribe", "gpt-4o-mini-transcribe", "gpt-4o-transcribe-diarize"}:
+        # Migrate old Railway variables automatically before the February 2027 shutdown.
+        model = "gpt-transcribe"
+
     def _sync():
         result = _client().audio.transcriptions.create(
-            model=os.getenv("OPENAI_TRANSCRIBE_MODEL", "gpt-transcribe"),
+            model=model,
             file=("voice.ogg", audio_data, "audio/ogg"),
             languages=["ru"],
             prompt="Русская речь. Новогодняя тематика: Дед Мороз, Снегурочка, резиденция.",
@@ -231,7 +236,7 @@ async def transcribe_audio(audio_data: bytes) -> tuple[str, str]:
     text = await asyncio.wait_for(asyncio.to_thread(_sync), timeout=55)
     if not text:
         raise RuntimeError("OpenAI returned an empty transcript")
-    return text, os.getenv("OPENAI_TRANSCRIBE_MODEL", "gpt-transcribe")
+    return text, model
 
 
 def openai_image_model_name() -> str:
