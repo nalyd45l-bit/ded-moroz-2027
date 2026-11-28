@@ -219,16 +219,31 @@ async def generate_voice_mp3(
     return await asyncio.to_thread(_pcm_to_mp3, bytes(audio))
 
 
-async def transcribe_audio(audio_data: bytes) -> tuple[str, str]:
+async def transcribe_audio(
+    audio_data: bytes,
+    filename: str = "voice.ogg",
+    content_type: str = "audio/ogg",
+) -> tuple[str, str]:
     model = os.getenv("OPENAI_TRANSCRIBE_MODEL", "gpt-transcribe").strip() or "gpt-transcribe"
     if model in {"whisper-1", "gpt-4o-transcribe", "gpt-4o-mini-transcribe", "gpt-4o-transcribe-diarize"}:
         # Migrate old Railway variables automatically before the February 2027 shutdown.
         model = "gpt-transcribe"
+    if not audio_data:
+        raise RuntimeError("Telegram audio message was empty")
+    if len(audio_data) > 25 * 1024 * 1024:
+        raise RuntimeError("Audio exceeds the 25 MB transcription limit")
+
+    # Preserve the real extension and MIME type: Telegram voice notes are OGG,
+    # while forwarded audio messages may be MP3, M4A, WAV, FLAC or WEBM.
+    safe_filename = os.path.basename(filename or "voice.ogg")
+    if "." not in safe_filename:
+        safe_filename += ".ogg"
+    safe_content_type = content_type if content_type and content_type.startswith("audio/") else "audio/ogg"
 
     def _sync():
         result = _client().audio.transcriptions.create(
             model=model,
-            file=("voice.ogg", audio_data, "audio/ogg"),
+            file=(safe_filename, audio_data, safe_content_type),
             languages=["ru"],
             prompt="Русская речь. Новогодняя тематика: Дед Мороз, Снегурочка, резиденция.",
         )
