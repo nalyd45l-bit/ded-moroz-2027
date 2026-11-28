@@ -421,6 +421,7 @@
     .chat-top{background:linear-gradient(145deg,rgba(255,255,255,.68),rgba(241,247,255,.35))}
     .chat-composer{background:linear-gradient(145deg,rgba(255,255,255,.57),rgba(230,241,255,.32))}
     .chat-status{font-size:10px}
+    .chat-compose textarea.field{min-height:52px;max-height:112px}
     .speak-btn{
       display:inline-flex;align-items:center;gap:6px;margin-top:10px;padding:8px 11px;
       border:1px solid rgba(255,255,255,.98);border-radius:13px;
@@ -616,63 +617,6 @@
     }
     function clearVideoObjectUrl(){if(videoObjectUrl){URL.revokeObjectURL(videoObjectUrl);videoObjectUrl=null;}}
     function base64ToObjectUrl(base64,mime){const binary=atob(base64);const bytes=new Uint8Array(binary.length);for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);return URL.createObjectURL(new Blob([bytes],{type:mime}));}
-    function roundedRect(ctx,x,y,w,h,r){
-      ctx.beginPath();ctx.moveTo(x+r,y);ctx.arcTo(x+w,y,x+w,y+h,r);ctx.arcTo(x+w,y+h,x,y+h,r);
-      ctx.arcTo(x,y+h,x,y,r);ctx.arcTo(x,y,x+w,y,r);ctx.closePath();
-    }
-    function wrapCanvasText(ctx,text,maxWidth){
-      const words=String(text||"").split(/\s+/);const lines=[];let line="";
-      for(const word of words){const test=line?line+" "+word:word;
-        if(line&&ctx.measureText(test).width>maxWidth){lines.push(line);line=word;}else line=test;}
-      if(line)lines.push(line);return lines.slice(0,5);
-    }
-    async function createOfflineGreetingVideo(message){
-      if(!window.MediaRecorder||!HTMLCanvasElement.prototype.captureStream)throw new Error("Резервное видео не поддерживается этим браузером.");
-      const canvas=document.createElement("canvas");canvas.width=720;canvas.height=960;
-      const ctx=canvas.getContext("2d");if(!ctx)throw new Error("Не удалось открыть видеохолст.");
-      const stream=canvas.captureStream(24);let options={};
-      for(const mime of ["video/webm;codecs=vp9","video/webm;codecs=vp8","video/webm"]){
-        if(MediaRecorder.isTypeSupported(mime)){options={mimeType:mime};break;}
-      }
-      const recorder=new MediaRecorder(stream,options),chunks=[];
-      const flakes=Array.from({length:76},()=>({x:Math.random()*720,y:Math.random()*960,r:1+Math.random()*3,v:.5+Math.random()*1.7,drift:(Math.random()-.5)*.8}));
-      const lines=(()=>{
-        ctx.font="29px Georgia,serif";return wrapCanvasText(ctx,message||"Пусть новый год принесёт радость, тепло и исполнение добрых желаний!",520);
-      })();
-      return await new Promise((resolve,reject)=>{
-        recorder.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data);};
-        recorder.onerror=()=>{stream.getTracks().forEach(t=>t.stop());reject(new Error("Не удалось записать резервное видео."));};
-        recorder.onstop=()=>{stream.getTracks().forEach(t=>t.stop());resolve(new Blob(chunks,{type:recorder.mimeType||"video/webm"}));};
-        recorder.start(250);
-        const started=performance.now(),duration=6200;
-        function draw(now){
-          const elapsed=now-started,phase=elapsed/duration;
-          const bg=ctx.createLinearGradient(0,0,720,960);bg.addColorStop(0,"#d8ecff");bg.addColorStop(.52,"#f8f6f1");bg.addColorStop(1,"#e4efff");
-          ctx.fillStyle=bg;ctx.fillRect(0,0,720,960);
-          const glow=ctx.createRadialGradient(120,100,10,120,100,360);glow.addColorStop(0,"rgba(255,255,255,.92)");glow.addColorStop(1,"rgba(255,255,255,0)");
-          ctx.fillStyle=glow;ctx.fillRect(0,0,720,520);
-          ctx.save();ctx.shadowColor="rgba(63,103,151,.17)";ctx.shadowBlur=34;ctx.shadowOffsetY=16;
-          roundedRect(ctx,42,38,636,884,48);ctx.fillStyle="rgba(255,255,255,.43)";ctx.fill();
-          ctx.shadowColor="transparent";ctx.strokeStyle="rgba(255,255,255,.95)";ctx.lineWidth=3;ctx.stroke();ctx.restore();
-          ctx.save();roundedRect(ctx,58,54,604,852,38);ctx.strokeStyle="rgba(255,255,255,.58)";ctx.lineWidth=2;ctx.stroke();ctx.restore();
-          ctx.textAlign="center";ctx.textBaseline="middle";
-          ctx.fillStyle="#6888ad";ctx.font="bold 15px Arial,sans-serif";ctx.letterSpacing="5px";
-          ctx.fillText("НОВОГОДНЯЯ РЕЗИДЕНЦИЯ",360,145);
-          ctx.font="88px system-ui, sans-serif";ctx.fillText("🎅🏻",360,270);
-          ctx.fillStyle="#2e4767";ctx.font="bold 46px Georgia,serif";ctx.fillText("С Новым 2027 годом!",360,375);
-          ctx.fillStyle="#c7a86f";ctx.font="24px Georgia,serif";ctx.fillText("✦  ❄  ✦  ❄  ✦",360,440);
-          ctx.fillStyle="#607b9e";ctx.font="bold 16px Arial,sans-serif";ctx.letterSpacing="3px";ctx.fillText("ТВОЁ ПОЗДРАВЛЕНИЕ",360,515);
-          ctx.fillStyle="#405a78";ctx.font="29px Georgia,serif";ctx.letterSpacing="0px";
-          lines.forEach((line,index)=>ctx.fillText(line,360,590+index*48,560));
-          ctx.fillStyle="#6888ad";ctx.font="italic 24px Georgia,serif";ctx.fillText("С теплом, Дед Мороз и Снегурочка",360,825);
-          ctx.fillStyle="rgba(255,255,255,.95)";
-          flakes.forEach(f=>{f.y+=f.v;f.x+=f.drift;if(f.y>970){f.y=-10;f.x=Math.random()*720;}if(f.x<0)f.x=720;if(f.x>720)f.x=0;
-            ctx.beginPath();ctx.arc(f.x,f.y,f.r,0,Math.PI*2);ctx.fill();});
-          if(elapsed<duration)requestAnimationFrame(draw);else setTimeout(()=>{if(recorder.state!=="inactive")recorder.stop();},180);
-        }
-        requestAnimationFrame(draw);
-      });
-    }
     function goHome(){
       stopRecording(false);clearVideoObjectUrl();
       currentScreen="home";home.style.display="block";screen.style.display="none";
@@ -716,6 +660,8 @@
     let localSpeechRecognition=null;
     let localTranscriptParts=[];
     let localRecognitionError="";
+    let localRecognitionDone=Promise.resolve();
+    let resolveLocalRecognition=null;
 
     function renderTalk(){
       const history=(appData&&appData.talk_history)||[];
@@ -755,7 +701,7 @@
       document.getElementById("record-retry").addEventListener("click",()=>{cancelRecording();toggleRecording();});
       const deviceStt=document.getElementById("device-stt");
       const Recognition=window.SpeechRecognition||window.webkitSpeechRecognition;
-      if(!Recognition){deviceStt.disabled=true;document.getElementById("device-stt-hint").textContent="Резервное распознавание не поддерживается в этом Telegram WebView.";}
+      if(!Recognition){deviceStt.disabled=true;document.getElementById("device-stt-hint").textContent="Резервное распознавание не поддерживается в этом Telegram WebView.";}else{deviceStt.checked=true;document.getElementById("device-stt-hint").textContent="Включено: речь сначала распознаётся браузером, чтобы голосовой чат мог работать и при временной недоступности серверного распознавания. Аудио может обрабатываться сервисом браузера.";}
       document.getElementById("chat-reset").addEventListener("click",async()=>{
         if(!confirm("Очистить историю разговора с Дедом Морозом?"))return;
         try{await api("chat-reset");appData.talk_history=[];renderTalk();showToast("История очищена.");}
@@ -787,28 +733,40 @@
     async function sendChat(payload){
       const send=document.getElementById("chat-send"),mic=document.getElementById("mic");
       if(send)send.disabled=true;if(mic)mic.disabled=true;
-      setChatStatus(payload.audio?"Передаю твоё голосовое Деду Морозу…":"Дед Мороз читает твоё сообщение…");
+      const isVoice=!!(payload.audio||payload.audioPreview);
+      setChatStatus(isVoice?"Передаю твоё голосовое Деду Морозу…":"Дед Мороз читает твоё сообщение…");
       let userBubble=null;
-      if(payload.text)appendBubble("user",payload.text);
-      else if(payload.audio)userBubble=appendBubble("user","Голосовое сообщение",payload.audio,payload.mimeType||"audio/webm");
+      if(payload.audio)userBubble=appendBubble("user","Голосовое сообщение",payload.audio,payload.mimeType||"audio/webm");
+      else if(payload.audioPreview)userBubble=appendBubble("user","Голосовое сообщение",payload.audioPreview,payload.mimeType||"audio/webm");
+      else if(payload.text)userBubble=appendBubble("user",payload.text);
+      if(userBubble&&payload.audioPreview&&payload.text){
+        const transcript=document.createElement("small");transcript.className="bubble-meta";
+        transcript.textContent="Распознано на устройстве: "+payload.text;userBubble.appendChild(transcript);
+      }
+      const apiPayload=payload.audioPreview?{text:payload.text}:payload;
       try{
-        const result=await api("chat",payload);
-        if(userBubble&&result.transcript){
+        const result=await api("chat",apiPayload);
+        if(userBubble&&payload.audio&&!payload.audioPreview&&result.transcript){
           const transcript=document.createElement("small");transcript.className="bubble-meta";
           transcript.textContent="Распознано: "+result.transcript;userBubble.appendChild(transcript);
         }
         appendBubble("assistant",result.reply,result.audio);
         setChatStatus(result.voice_error||"Ответ готов. Я рядом — можешь продолжать разговор.",!!result.voice_error);
         appData.talk_history=result.history||[];
-      }catch(e){setChatStatus(e.message,true);showToast(e.message);return false;}
-      finally{if(send)send.disabled=false;if(mic)mic.disabled=false;}
+      }catch(e){
+        if(userBubble)userBubble.remove();
+        setChatStatus(e.message,true);showToast(e.message);return false;
+      }finally{if(send)send.disabled=false;if(mic)mic.disabled=false;}
       return true;
     }
     function startDeviceSpeechRecognition(){
       const toggle=document.getElementById("device-stt");
       const Recognition=window.SpeechRecognition||window.webkitSpeechRecognition;
       localTranscriptParts=[];localRecognitionError="";localSpeechRecognition=null;
+      resolveLocalRecognition=null;localRecognitionDone=Promise.resolve();
       if(!toggle||!toggle.checked||!Recognition)return false;
+      localRecognitionDone=new Promise(resolve=>{resolveLocalRecognition=resolve;});
+      const finish=()=>{if(resolveLocalRecognition){resolveLocalRecognition();resolveLocalRecognition=null;}};
       try{
         const recognition=new Recognition();recognition.lang="ru-RU";recognition.continuous=true;
         recognition.interimResults=false;recognition.maxAlternatives=1;
@@ -820,14 +778,16 @@
             }
           }
         };
-        recognition.onerror=event=>{localRecognitionError=event.error||"recognition-error";};
+        recognition.onerror=event=>{localRecognitionError=event.error||"recognition-error";finish();};
+        recognition.onend=()=>{localSpeechRecognition=null;finish();};
         recognition.start();localSpeechRecognition=recognition;return true;
-      }catch(e){localRecognitionError=String(e);return false;}
+      }catch(e){localRecognitionError=String(e);finish();return false;}
     }
     function stopDeviceSpeechRecognition(abort=false){
-      if(!localSpeechRecognition)return;
-      try{if(abort)localSpeechRecognition.abort();else localSpeechRecognition.stop();}catch(e){}
-      localSpeechRecognition=null;
+      if(!localSpeechRecognition)return localRecognitionDone;
+      try{if(abort)localSpeechRecognition.abort();else localSpeechRecognition.stop();}
+      catch(e){if(resolveLocalRecognition){resolveLocalRecognition();resolveLocalRecognition=null;}}
+      return localRecognitionDone;
     }
     async function toggleRecording(){
       if(recording){finishRecording();return;}
@@ -929,20 +889,31 @@
       if(!pendingRecordingBlob)return;
       const blob=pendingRecordingBlob;
       const mime=(blob.type||"audio/webm").split(";")[0];
+      const button=document.getElementById("record-send");
+      if(button)setBusy(button,true,"Отправляем…");
       try{
         const base64=await blobToBase64(blob);
-        clearPendingRecording();
-        const dock=document.getElementById("recording-dock");if(dock)dock.classList.remove("active");
-        const sent=await sendChat({audio:base64,mimeType:mime});
-        const deviceTranscript=localTranscriptParts.join(" ").trim();
-        if(!sent&&deviceTranscript){
-          setChatStatus("Серверное распознавание недоступно. Отправляю текст, распознанный браузером.");
-          await sendChat({text:deviceTranscript});
-        }else if(!sent&&localRecognitionError){
-          setChatStatus("Распознавание недоступно: "+localRecognitionError+". Попробуй написать сообщение текстом.",true);
+        if(document.getElementById("device-stt")?.checked){
+          await Promise.race([localRecognitionDone,new Promise(resolve=>setTimeout(resolve,3500))]);
         }
-        localTranscriptParts=[];localRecognitionError="";
+        const deviceTranscript=localTranscriptParts.join(" ").trim();
+        const sent=deviceTranscript
+          ? await sendChat({text:deviceTranscript,audioPreview:base64,mimeType:mime})
+          : await sendChat({audio:base64,mimeType:mime});
+        if(sent){
+          clearPendingRecording();
+          const dock=document.getElementById("recording-dock");if(dock)dock.classList.remove("active");
+          localTranscriptParts=[];localRecognitionError="";
+        }else{
+          setChatStatus(
+            deviceTranscript
+              ? "Не удалось отправить сообщение. Запись сохранена — попробуй ещё раз."
+              : "Не удалось распознать голос. Запись сохранена; попробуй включить распознавание устройства или напиши текстом.",
+            true
+          );
+        }
       }catch(e){setChatStatus("Не удалось подготовить запись. Попробуй ещё раз.",true);}
+      finally{if(button)setBusy(button,false);}
     }
     async function blobToBase64(blob){
       const buffer=await blob.arrayBuffer();const bytes=new Uint8Array(buffer);let binary="";
@@ -968,23 +939,22 @@
     }
     function renderPostcard(){
       const aiReady=!!(appData&&appData.providers&&appData.providers.images);
-      setScreen("Новогодняя открытка","Стеклянная открытка с твоим поздравлением",
+      setScreen("AI-открытка","Настоящая иллюстрация, созданная нейросетью",
         '<div class="panel"><h3>Текст на открытке</h3><textarea class="field" id="card-text" maxlength="300" placeholder="С Новым годом! Пусть 2027 будет волшебным…"></textarea>'+
         '<h3 style="margin-top:14px">Стиль открытки</h3><div class="row">'+
         '<button class="choice active" data-style="classic">🎄 Классика</button><button class="choice" data-style="premium">✨ Премиум</button>'+
         '<button class="choice" data-style="cartoon">🧸 Мультфильм</button><button class="choice" data-style="funny">😂 С юмором</button></div>'+
-        '<div class="status-card">'+(aiReady?"AI-генерация подключена. Если внешний сервис временно недоступен, резиденция всё равно создаст резервную открытку.":"AI-генерация временно недоступна. Можно создать персональную стеклянную открытку без внешнего AI-сервиса.")+'</div>'+
+        '<div class="status-card">'+(aiReady?"Открытка создаётся нейросетью. При исчерпании баланса или лимита покажем причину — без подмены шаблонной картинкой.":"AI-провайдер не настроен. Обратись к администратору резиденции.")+'</div>'+
         '<button class="btn full" id="card-go">🖼️ Создать открытку</button><div id="card-result" class="media-result"></div></div>');
       document.querySelectorAll("[data-style]").forEach(b=>b.addEventListener("click",()=>{selectedStyle=b.dataset.style;document.querySelectorAll("[data-style]").forEach(x=>x.classList.toggle("active",x===b));}));
       document.getElementById("card-go").addEventListener("click",async()=>{
         const btn=document.getElementById("card-go"),out=document.getElementById("card-result");setBusy(btn,true,"Рисуем открытку…");
         try{
           const r=await api("postcard",{greeting:document.getElementById("card-text").value,style:selectedStyle});
-          const mime=r.mimeType||"image/png",extension=mime==="image/svg+xml"?"svg":"png";
+          const mime=r.mimeType||"image/png",extension="png";
           const source="data:"+mime+";base64,"+r.image;
           out.innerHTML='<div class="status-card">'+esc(r.message||"Открытка готова.")+'</div><img alt="Новогодняя открытка" src="'+source+'"><a class="btn secondary full" download="ded-moroz-card.'+extension+'" href="'+source+'">⬇️ Сохранить открытку</a>';
           if(r.profile)appData.profile=r.profile;
-          if(r.fallback)showToast("Готово! Создана резервная открытка без AI.");
         }catch(e){out.innerHTML='<div class="result">'+esc(e.message)+'</div>';showToast(e.message);}
         finally{setBusy(btn,false);}
       });
@@ -992,7 +962,7 @@
     function renderVideo(){
       setScreen("Видеопоздравление","Живое новогоднее поздравление в стеклянном стиле",
         '<div class="panel"><h3>Что передать в поздравлении?</h3><textarea class="field" id="video-text" maxlength="220" placeholder="Пусть в новом году сбываются мечты, а каждый день приносит радость!"></textarea>'+
-        '<p class="hint">Сначала пробуем настоящее AI-видео. Если внешние сервисы временно недоступны, создадим красивую анимированную видеооткрытку прямо на устройстве.</p>'+
+        '<p class="hint">Создаём настоящее AI-видеопоздравление с нейросетевым изображением и голосом. Если провайдер временно недоступен, покажем точную причину.</p>'+
         '<button class="btn full" id="video-go">🎬 Создать видеопоздравление</button><div id="video-result" class="media-result"></div></div>');
       document.getElementById("video-go").addEventListener("click",async()=>{
         const btn=document.getElementById("video-go"),out=document.getElementById("video-result");
@@ -1006,20 +976,8 @@
             '<a class="btn secondary full" download="ded-moroz-greeting.mp4" href="'+videoObjectUrl+'">⬇️ Сохранить видео</a>';
           showToast(r.message||"Видеопоздравление готово!");
         }catch(e){
-          try{
-            const blob=await createOfflineGreetingVideo(message);
-            videoObjectUrl=URL.createObjectURL(blob);
-            const extension=blob.type.includes("mp4")?"mp4":"webm";
-            out.innerHTML='<div class="status-card">AI-видеосервис сейчас недоступен. Создана резервная анимированная открытка на устройстве — без AI-озвучки.</div>'+
-              '<video controls playsinline preload="metadata" src="'+videoObjectUrl+'"></video>'+
-              '<a class="btn secondary full" download="ded-moroz-greeting.'+extension+'" href="'+videoObjectUrl+'">⬇️ Сохранить видео</a>'+
-              '<button class="speak-btn" id="video-speak" type="button">🔊 Озвучить поздравление</button>';
-            document.getElementById("video-speak").addEventListener("click",()=>speakOnDevice(message));
-            showToast("Создана резервная видеооткрытка. Её можно сохранить.");
-          }catch(localError){
-            out.innerHTML='<div class="result">'+esc(e.message)+" "+esc(localError.message)+'</div>';
-            showToast(e.message);
-          }
+          out.innerHTML='<div class="result">Нейросеть не смогла создать видео: '+esc(e.message)+'</div>';
+          showToast(e.message);
         }finally{setBusy(btn,false);}
       });
     }
