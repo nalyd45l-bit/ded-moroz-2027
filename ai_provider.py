@@ -55,6 +55,15 @@ def has_ai() -> bool:
     """True when at least one server-side AI API key is configured."""
     return has_openai() or has_gemini()
 
+def configured_provider_names() -> list[str]:
+    """Return configured provider labels only; never return API key values."""
+    providers = []
+    if has_openai():
+        providers.append("OpenAI API")
+    if has_gemini():
+        providers.append("Google Gemini API")
+    return providers
+
 
 def _gemini_post(path: str, payload: dict, timeout: int = 100) -> dict:
     if not GEMINI_API_KEY:
