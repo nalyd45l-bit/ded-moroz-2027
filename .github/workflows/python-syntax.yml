@@ -27,7 +27,7 @@ jobs:
           from pathlib import Path
           html = Path("webapp/index.html").read_text(encoding="utf-8")
           scripts = re.findall(r"<script>(.*?)</script>", html, flags=re.DOTALL)
-          Path("/tmp/miniapp-inline.js").write_text("\\n".join(scripts), encoding="utf-8")
+          Path("/tmp/miniapp-inline.js").write_text("\n".join(scripts), encoding="utf-8")
           PY
           node --check /tmp/miniapp-inline.js
       - name: Run smoke tests
