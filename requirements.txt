@@ -3,3 +3,5 @@ openai>=2.0.0,<3
 websockets>=14,<16
 google-auth[requests]>=2.0.0
 lameenc>=1.9.0
+imageio-ffmpeg>=0.5.1
+aiohttp>=3.9,<4
