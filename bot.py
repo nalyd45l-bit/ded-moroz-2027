@@ -1,5 +1,6 @@
 # Install dependencies with: pip install -r requirements.txt
 import os
+import sys
 import html
 import mimetypes
 import json
@@ -49,6 +50,9 @@ from ai_provider import (
     GEMINI_TTS_MODEL,
     configured_provider_names,
 )
+
+# Keep imports inside extensions.py bound to this live module when launched as `python bot.py`.
+sys.modules.setdefault("bot", sys.modules[__name__])
 
 BOT_TOKEN = os.getenv("BOT_TOKEN", "")
 WEBAPP_URL = os.getenv("WEBAPP_URL", "").strip()
@@ -3471,7 +3475,13 @@ async def main():
             logging.warning("No admin IDs configured. Set Railway variable ADMIN_IDS to your personal Telegram ID.")
         from enhancements import register_enhancements
         register_enhancements(dp, bot, db, ADMIN_IDS, is_admin)
-        await dp.start_polling(bot)
+
+        from miniapp_api import start_server
+        api_runner = await start_server(bot)
+        try:
+            await dp.start_polling(bot)
+        finally:
+            await api_runner.cleanup()
 
 
 if __name__ == "__main__":
