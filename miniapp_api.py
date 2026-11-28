@@ -93,6 +93,30 @@ async def _user(request: web.Request, data: dict) -> dict:
     return user
 
 
+def _friendly_ai_error(exc: Exception, feature: str = "AI") -> str:
+    """Turn provider quota/model errors into concise, actionable user messages."""
+    raw = str(exc)
+    lowered = raw.lower()
+    if any(term in lowered for term in (
+        "insufficient_quota", "no credits remaining", "billing",
+        "exceeded your current quota",
+    )):
+        return (
+            f"{feature}: у основного AI-сервиса закончился API-баланс. "
+            "Попробуй позже или сообщи администратору резиденции."
+        )
+    if "429" in lowered or "rate limit" in lowered or "quota" in lowered:
+        return (
+            f"{feature}: у AI-сервиса закончился лимит запросов. "
+            "Попробуй позже или сообщи администратору."
+        )
+    if "api key" in lowered or "unauthorized" in lowered or "401" in lowered:
+        return f"{feature}: не удалось авторизовать AI-сервис. Администратору нужно проверить API-ключ."
+    if "model" in lowered and ("not found" in lowered or "not supported" in lowered or "does not exist" in lowered):
+        return f"{feature}: выбранная AI-модель недоступна для этого API-ключа."
+    return f"{feature}: сейчас не удалось выполнить запрос. Попробуй ещё раз немного позже."
+
+
 def _json_error(message: str, status: int = 400) -> web.Response:
     return web.json_response({"ok": False, "error": message}, status=status)
 
@@ -248,7 +272,7 @@ async def predict(request: web.Request) -> web.Response:
         })
     except Exception:
         logging.exception("Mini App prediction failed for %s", user_id)
-        return _json_error("Не получилось создать предсказание. Попробуй ещё раз.", 502)
+        return _json_error(_friendly_ai_error(exc, "Не получилось создать предсказание"), 502)
     finally:
         santa.active_users.discard(user_id)
 
@@ -316,7 +340,7 @@ async def chat(request: web.Request) -> web.Response:
         })
     except Exception:
         logging.exception("Mini App chat failed for %s", user_id)
-        return _json_error("Не получилось продолжить разговор. Попробуй ещё раз.", 502)
+        return _json_error(_friendly_ai_error(exc, "Не получилось продолжить разговор"), 502)
     finally:
         santa.active_users.discard(user_id)
 
@@ -354,7 +378,7 @@ async def postcard(request: web.Request) -> web.Response:
     except Exception as exc:
         logging.exception("Mini App postcard generation failed for %s", user_id)
         santa.record_generation_error(user_id, exc, santa.IMAGE_MODEL)
-        return _json_error("Не удалось создать открытку. Проверь доступ к OpenAI Images и Gemini Image API.", 502)
+        return _json_error(_friendly_ai_error(exc, "Не удалось создать открытку"), 502)
 
 
 def _fun_text(kind: str) -> tuple[str, str]:
