@@ -17,8 +17,8 @@ jobs:
       - name: Install runtime dependencies
         run: pip install -r requirements.txt
       - name: Compile all Python modules
-        run: python -m compileall -q bot.py ai_provider.py enhancements.py
+        run: python -m compileall -q bot.py ai_provider.py enhancements.py miniapp_api.py tests
       - name: Import bot modules
-        run: python -c "import ai_provider, bot, enhancements; print('imports OK')"
+        run: python -c "import ai_provider, bot, enhancements, miniapp_api; print('imports OK')"
       - name: Run smoke tests
         run: python -m unittest discover -s tests -v
