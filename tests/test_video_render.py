@@ -5,7 +5,7 @@ import wave
 import io
 import zlib
 
-from miniapp_api import _render_video_bytes
+from miniapp_api import _merge_video_audio, _render_video_bytes
 
 
 def make_png(width=48, height=64):
@@ -52,6 +52,9 @@ class VideoGreetingRenderTests(unittest.TestCase):
         self.assertGreater(len(video), 1000)
         self.assertIn(b"ftyp", video[:32])
         self.assertLess(len(video), 18 * 1024 * 1024)
+        merged = _merge_video_audio(video, make_wav())
+        self.assertGreater(len(merged), 1000)
+        self.assertIn(b"ftyp", merged[:32])
 
 
 if __name__ == "__main__":
