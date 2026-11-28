@@ -19,6 +19,7 @@ class TelegramInitDataTests(unittest.TestCase):
                 separators=(",", ":"),
             ),
             "query_id": "AAExampleQueryId",
+            "signature": "telegram-third-party-signature-field",
         }
         check_string = "\n".join(f"{key}={value}" for key, value in sorted(values.items()))
         secret_key = hmac.new(b"WebAppData", token.encode("utf-8"), hashlib.sha256).digest()
@@ -34,6 +35,12 @@ class TelegramInitDataTests(unittest.TestCase):
         self.assertEqual(user["id"], 987654)
         self.assertEqual(user["first_name"], "Test")
         self.assertEqual(user["username"], "test_user")
+
+    def test_optional_signature_field_is_included_in_bot_hmac(self):
+        token = "123456:example-test-token"
+        init_data = self.make_init_data(token)
+        user = validate_telegram_init_data(init_data, token)
+        self.assertEqual(user["id"], 12345)
 
     def test_tampered_user_data_is_rejected(self):
         token = "123456:example-test-token"
