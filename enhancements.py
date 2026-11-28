@@ -716,19 +716,48 @@ def register_enhancements(dp, bot, db, admin_ids, is_admin):
     async def open_contest(message: Message):
         if not is_admin(message.from_user.id):
             return
-        if not (CONTEST_RULES_URL and CONTEST_ORGANIZER and CONTEST_DELIVERY_AREA):
+        if not (CONTEST_RULES_URL.startswith("https://") and CONTEST_ORGANIZER and CONTEST_DELIVERY_AREA and SHEET_ID and os.getenv("GOOGLE_SERVICE_ACCOUNT_JSON")):
             await message.answer(
-                "Сначала добавь в Railway Variables три значения:\n"
-                "<code>CONTEST_RULES_URL</code> — публичная страница полных правил;\n"
+                "Перед открытием акции добавь в Railway Variables:\n"
+                "<code>CONTEST_RULES_URL</code> — публичная HTTPS-страница полных правил;\n"
                 "<code>CONTEST_ORGANIZER</code> — имя/название организатора;\n"
-                "<code>CONTEST_DELIVERY_AREA</code> — территория доставки подарка.\n\n"
-                "Пока этих данных нет, приём заявок не открываю.",
+                "<code>CONTEST_DELIVERY_AREA</code> — территория доставки подарка;\n"
+                "<code>GOOGLE_SHEET_ID</code> — ID таблицы;\n"
+                "<code>GOOGLE_SERVICE_ACCOUNT_JSON</code> — JSON-ключ сервисного аккаунта.\n\n"
+                "Также поделись Google-таблицей с email сервисного аккаунта как с редактором. "
+                "Пока все пункты не готовы, приём заявок не открываю.",
                 parse_mode="HTML",
             )
             return
         _set_setting(db, "contest_open", "1")
         await message.answer(
             "🎄 Приём заявок открыт. Проверь полные правила и территорию доставки перед публичным приглашением участников."
+        )
+
+    @dp.message(Command("contestdraft"))
+    async def contest_draft(message: Message):
+        if not is_admin(message.from_user.id):
+            return
+        draft = (
+            "ПРАВИЛА АКЦИИ «ИСПОЛНИ НОВОГОДНЮЮ МЕЧТУ — ДЕД МОРОЗ 2027»\n\n"
+            "Организатор: [указать полное имя или юридическое наименование и контакты].\n"
+            "Участие: бесплатно, для совершеннолетних родителей/опекунов, одна заявка на Telegram-аккаунт.\n"
+            "Срок подачи: до 24.12.2026 23:59 по времени Europe/Berlin.\n"
+            "Выбор победителя: 25.12.2026 в 10:00 по времени Europe/Berlin, случайным образом среди допущенных заявок.\n"
+            "Приз: один подарок, который победитель указал в письме. Фиксированный денежный лимит не устанавливается. "
+            "Подарок должен быть законным к приобретению и доставке в указанную территорию. Если он недоступен, "
+            "организатор заранее согласует с победителем альтернативу.\n"
+            "Территория доставки: [указать страны/регионы].\n"
+            "Данные: Telegram username/ID, город, желаемый подарок и текст письма используются для регистрации, "
+            "проверки заявки, выбора и уведомления победителя; адрес доставки запрашивается только у победителя.\n"
+            "Конфиденциальность: [ссылка на политику конфиденциальности и контакт для запросов об удалении данных].\n"
+            "Способ уведомления: личное сообщение победителю в Telegram 25.12.2026.\n"
+            "Акция не спонсируется и не администрируется Telegram."
+        )
+        await message.answer(
+            "<b>Черновик правил для проверки и публикации</b>\n\n"
+            + html.escape(draft),
+            parse_mode="HTML",
         )
 
     @dp.message(Command("closecontest"))
@@ -798,8 +827,8 @@ def register_enhancements(dp, bot, db, admin_ids, is_admin):
                 winner["user_id"],
                 "🎅 <b>ХО-ХО-ХО! ВЫ ПОБЕДИЛИ!</b>\n\n"
                 "Дед Мороз выбрал именно вашу заявку! 🎁\n"
-                f"Ваш город: <b>{winner['city']}</b>\n"
-                f"Ваша мечта: <b>{winner['wish']}</b>\n\n"
+                f"Ваш город: <b>{html.escape(winner['city'])}</b>\n"
+                f"Ваша мечта: <b>{html.escape(winner['wish'])}</b>\n\n"
                 "Я скоро свяжусь с вами, чтобы согласовать подарок и его доставку. "
                 "Пожалуйста, пока не отправляйте адрес или телефон в общий чат.",
                 parse_mode="HTML",
@@ -809,9 +838,9 @@ def register_enhancements(dp, bot, db, admin_ids, is_admin):
         await message.answer(
             "🏆 <b>ПОБЕДИТЕЛЬ ВЫБРАН</b>\n\n"
             f"Telegram ID: <code>{winner['user_id']}</code>\n"
-            f"Ник: @{winner['username'] or 'не указан'}\n"
-            f"Город: {winner['city']}\n"
-            f"Подарок: {winner['wish']}\n\n"
+            f"Ник: @{html.escape(winner['username'] or 'не указан')}\n"
+            f"Город: {html.escape(winner['city'])}\n"
+            f"Подарок: {html.escape(winner['wish'])}\n\n"
             "Проверь данные и свяжись с победителем для согласования доставки.",
             parse_mode="HTML",
         )
@@ -868,6 +897,6 @@ async def _send_generated_fun(message, kind, first_name):
         except Exception as exc:
             logging.warning("Story/joke AI generation failed: %s", str(exc)[:200])
     await message.answer(
-        title + "\n\n" + answer + "\n\n<i>Твой Дед Мороз 🎅</i>",
+        title + "\n\n" + html.escape(answer) + "\n\n<i>Твой Дед Мороз 🎅</i>",
         parse_mode="HTML",
     )
