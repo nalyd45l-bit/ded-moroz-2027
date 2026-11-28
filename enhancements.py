@@ -822,25 +822,47 @@ def register_enhancements(dp, bot, db, admin_ids, is_admin):
         except Exception as exc:
             logging.warning("Could not write winner to Google Sheet: %s", str(exc)[:250])
 
-        try:
-            await bot.send_message(
-                winner["user_id"],
-                "🎅 <b>ХО-ХО-ХО! ВЫ ПОБЕДИЛИ!</b>\n\n"
-                "Дед Мороз выбрал именно вашу заявку! 🎁\n"
-                f"Ваш город: <b>{html.escape(winner['city'])}</b>\n"
-                f"Ваша мечта: <b>{html.escape(winner['wish'])}</b>\n\n"
-                "Я скоро свяжусь с вами, чтобы согласовать подарок и его доставку. "
-                "Пожалуйста, пока не отправляйте адрес или телефон в общий чат.",
-                parse_mode="HTML",
-            )
-        except Exception as exc:
-            logging.warning("Winner notification failed for %s: %s", winner["user_id"], str(exc)[:200])
+        notified = 0
+        failed_notifications = 0
+        for entry in entries:
+            try:
+                if entry["user_id"] == winner["user_id"]:
+                    await bot.send_message(
+                        entry["user_id"],
+                        "🎅 <b>ХО-ХО-ХО! ВЫ ПОБЕДИЛИ!</b>\n\n"
+                        "Дед Мороз выбрал именно вашу заявку! 🎁\n"
+                        f"Ваш город: <b>{html.escape(winner['city'])}</b>\n"
+                        f"Ваша мечта: <b>{html.escape(winner['wish'])}</b>\n\n"
+                        "Я скоро свяжусь с вами, чтобы согласовать подарок и его доставку. "
+                        "Пожалуйста, пока не отправляйте адрес или телефон в общий чат.",
+                        parse_mode="HTML",
+                    )
+                else:
+                    await bot.send_message(
+                        entry["user_id"],
+                        "🎄 <b>НОВОСТИ ИЗ РЕЗИДЕНЦИИ ДЕДА МОРОЗА</b>\n\n"
+                        "Спасибо, что поделились своей новогодней мечтой! ❤️ "
+                        "Сегодня я провёл розыгрыш и уже связался с победителем. "
+                        "В этот раз подарок отправится другой семье, но ваше письмо останется "
+                        "в моей волшебной книге добрых историй. Спасибо за участие и веру в чудеса!",
+                        parse_mode="HTML",
+                    )
+                notified += 1
+            except Exception as exc:
+                failed_notifications += 1
+                logging.warning(
+                    "Contest result notification failed for %s: %s",
+                    entry["user_id"], str(exc)[:200]
+                )
+            await asyncio.sleep(0.06)
+
         await message.answer(
             "🏆 <b>ПОБЕДИТЕЛЬ ВЫБРАН</b>\n\n"
             f"Telegram ID: <code>{winner['user_id']}</code>\n"
             f"Ник: @{html.escape(winner['username'] or 'не указан')}\n"
             f"Город: {html.escape(winner['city'])}\n"
             f"Подарок: {html.escape(winner['wish'])}\n\n"
+            f"Уведомлено участников: <b>{notified}</b> • Не доставлено: <b>{failed_notifications}</b>\n\n"
             "Проверь данные и свяжись с победителем для согласования доставки.",
             parse_mode="HTML",
         )
