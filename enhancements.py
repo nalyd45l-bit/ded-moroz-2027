@@ -1,0 +1,849 @@
+"""Extra features for Ded Moroz 2027: parent wish mail, Google Sheets sync and daily notes."""
+import asyncio
+import json
+import logging
+import os
+import random
+import re
+import secrets
+import sqlite3
+import time
+from datetime import datetime, date, time as clock_time
+from pathlib import Path
+from zoneinfo import ZoneInfo
+from urllib.parse import quote
+
+from aiogram import F
+from aiogram.filters import Command
+from aiogram.fsm.state import State, StatesGroup
+from aiogram.fsm.context import FSMContext
+from aiogram.types import (
+    Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton,
+    BufferedInputFile,
+)
+
+try:
+    from ai_provider import generate_text, generate_voice_mp3, has_openai
+except Exception:  # local templates remain available if the optional provider is unavailable
+    generate_text = None
+    generate_voice_mp3 = None
+    def has_openai():
+        return False
+
+TZ_NAME = os.getenv("BOT_TIMEZONE", "Europe/Berlin")
+TZ = ZoneInfo(TZ_NAME)
+SHEET_ID = os.getenv("GOOGLE_SHEET_ID", "").strip()
+DAILY_MESSAGE_TIME = os.getenv("DAILY_MESSAGE_TIME", "10:00")
+CONTEST_DEADLINE = os.getenv("CONTEST_DEADLINE", "2026-12-24T23:59:59")
+CONTEST_DRAW_AT = os.getenv("CONTEST_DRAW_AT", "2026-12-25T10:00:00")
+CONTEST_RULES_URL = os.getenv("CONTEST_RULES_URL", "").strip()
+CONTEST_ORGANIZER = os.getenv("CONTEST_ORGANIZER", "").strip()
+CONTEST_DELIVERY_AREA = os.getenv("CONTEST_DELIVERY_AREA", "").strip()
+DAILY_VOICE_ENABLED = os.getenv("DAILY_VOICE_ENABLED", "true").lower() in {"1", "true", "yes", "on"}
+DAILY_AUDIO_CACHE = {}
+CONTEST_RULES_TEXT = (
+    "Участие бесплатное, одна заявка от одного Telegram-аккаунта. "
+    "Участник подтверждает, что ему исполнилось 18 лет и он является родителем или опекуном. "
+    "В заявке указываются только город и письмо с желаемым подарком; домашний адрес, "
+    "телефон, имя ребёнка, школа и другие данные ребёнка не нужны. "
+    "После окончания срока приёма один победитель выбирается случайным образом среди "
+    "допущенных заявок. Подарок выбирается по желанию из письма победителя; фиксированного "
+    "денежного лимита в условиях акции нет. Если подарок нельзя законно приобрести или "
+    "доставить в указанную территорию, организатор заранее согласует с победителем "
+    "подходящую замену. Данные заявки используются только для проведения акции и связи "
+    "с победителем в соответствии с опубликованной политикой конфиденциальности."
+)
+
+
+class ParentContestForm(StatesGroup):
+    city = State()
+    letter = State()
+
+
+def _now():
+    return datetime.now(TZ)
+
+
+def _local_iso(value):
+    return value.isoformat(timespec="seconds")
+
+
+def _parse_local(value):
+    return datetime.fromisoformat(value).replace(tzinfo=TZ)
+
+
+def _setting(db, key, default=""):
+    row = db.execute(
+        "SELECT setting_value FROM bot_settings WHERE setting_key = ?", (key,)
+    ).fetchone()
+    return row["setting_value"] if row else default
+
+
+def _set_setting(db, key, value):
+    db.execute(
+        """INSERT INTO bot_settings(setting_key, setting_value) VALUES(?, ?)
+           ON CONFLICT(setting_key) DO UPDATE SET setting_value=excluded.setting_value""",
+        (key, str(value)),
+    )
+    db.commit()
+
+
+def _ensure_schema(db):
+    db.executescript("""
+        CREATE TABLE IF NOT EXISTS parent_entries (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL UNIQUE,
+            username TEXT NOT NULL DEFAULT '',
+            first_name TEXT NOT NULL DEFAULT '',
+            city TEXT NOT NULL,
+            wish TEXT NOT NULL,
+            letter TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            adult_confirmed INTEGER NOT NULL DEFAULT 1,
+            status TEXT NOT NULL DEFAULT 'eligible',
+            sheet_synced INTEGER NOT NULL DEFAULT 0,
+            sheet_error TEXT NOT NULL DEFAULT ''
+        );
+        CREATE TABLE IF NOT EXISTS daily_subscriptions (
+            user_id INTEGER PRIMARY KEY,
+            enabled INTEGER NOT NULL DEFAULT 0,
+            voice_enabled INTEGER NOT NULL DEFAULT 0,
+            updated_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS daily_content (
+            content_date TEXT PRIMARY KEY,
+            message TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            provider TEXT NOT NULL DEFAULT 'local'
+        );
+        CREATE TABLE IF NOT EXISTS daily_deliveries (
+            user_id INTEGER NOT NULL,
+            delivery_date TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'sending',
+            voice_sent INTEGER NOT NULL DEFAULT 0,
+            error_text TEXT NOT NULL DEFAULT '',
+            PRIMARY KEY(user_id, delivery_date)
+        );
+        CREATE TABLE IF NOT EXISTS contest_draws (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            draw_date TEXT NOT NULL,
+            winner_user_id INTEGER NOT NULL,
+            winner_username TEXT NOT NULL DEFAULT '',
+            city TEXT NOT NULL DEFAULT '',
+            wish TEXT NOT NULL DEFAULT '',
+            letter TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL
+        );
+    """)
+    db.commit()
+
+
+def _service_session():
+    raw = os.getenv("GOOGLE_SERVICE_ACCOUNT_JSON", "").strip()
+    if not raw or not SHEET_ID:
+        return None
+    if raw.startswith("@"):
+        raw = Path(raw[1:]).read_text(encoding="utf-8")
+    elif raw.startswith("/") and Path(raw).is_file():
+        raw = Path(raw).read_text(encoding="utf-8")
+    else:
+        try:
+            json.loads(raw)
+        except json.JSONDecodeError:
+            import base64
+            raw = base64.b64decode(raw).decode("utf-8")
+    from google.oauth2.service_account import Credentials
+    from google.auth.transport.requests import AuthorizedSession
+    info = json.loads(raw)
+    credentials = Credentials.from_service_account_info(
+        info,
+        scopes=["https://www.googleapis.com/auth/spreadsheets"],
+    )
+    return AuthorizedSession(credentials)
+
+
+def _sheet_range_url(a1_range):
+    encoded = quote(a1_range, safe="!':")
+    return f"https://sheets.googleapis.com/v4/spreadsheets/{SHEET_ID}/values/{encoded}"
+
+
+def _append_sheet_row(sheet_name, values, dedupe_user_id=None):
+    session = _service_session()
+    if session is None:
+        return False, "Google Sheets не настроен"
+    if dedupe_user_id is not None and sheet_name == "Заявки":
+        response = session.get(_sheet_range_url("'Заявки'!D2:D"), timeout=20)
+        response.raise_for_status()
+        existing = {
+            str(row[0]).strip()
+            for row in response.json().get("values", [])
+            if row
+        }
+        if str(dedupe_user_id) in existing:
+            return True, "already_present"
+    url = _sheet_range_url(f"'{sheet_name}'!A:Z") + ":append"
+    response = session.post(
+        url,
+        params={"valueInputOption": "USER_ENTERED", "insertDataOption": "INSERT_ROWS"},
+        json={"majorDimension": "ROWS", "values": [values]},
+        timeout=25,
+    )
+    response.raise_for_status()
+    return True, response.json().get("updates", {}).get("updatedRange", "appended")
+
+
+async def _sync_entry(db, entry_id):
+    row = db.execute("SELECT * FROM parent_entries WHERE id = ?", (entry_id,)).fetchone()
+    if not row or row["sheet_synced"]:
+        return bool(row and row["sheet_synced"])
+    values = [
+        row["created_at"],
+        ("@" + row["username"]) if row["username"] else "",
+        row["first_name"],
+        str(row["user_id"]),
+        row["city"],
+        row["wish"],
+        row["letter"],
+        "18+; родитель/опекун; правила приняты",
+        "Допущена к розыгрышу" if row["status"] == "eligible" else row["status"],
+        "Синхронизировано",
+    ]
+    try:
+        ok, detail = await asyncio.to_thread(
+            _append_sheet_row, "Заявки", values, row["user_id"]
+        )
+        if ok:
+            db.execute(
+                "UPDATE parent_entries SET sheet_synced=1, sheet_error='' WHERE id=?",
+                (entry_id,),
+            )
+            db.commit()
+            return True
+        raise RuntimeError(detail)
+    except Exception as exc:
+        logging.warning("Google Sheets sync failed for parent entry %s: %s", entry_id, str(exc)[:300])
+        db.execute(
+            "UPDATE parent_entries SET sheet_error=? WHERE id=?",
+            (str(exc)[:500], entry_id),
+        )
+        db.commit()
+        return False
+
+
+async def sync_pending_entries(db):
+    rows = db.execute(
+        "SELECT id FROM parent_entries WHERE sheet_synced=0 ORDER BY id LIMIT 50"
+    ).fetchall()
+    for row in rows:
+        await _sync_entry(db, row["id"])
+
+
+def _extract_wish(letter):
+    first_line = (letter or "").strip().splitlines()[0][:240] if letter else ""
+    match = re.match(r"^(?:подарок|моя мечта|хочу|мечтаю о|мечтаю об)\s*[:—-]?\s*(.+)$", first_line, re.I)
+    if match:
+        return match.group(1).strip()
+    return first_line or "Не указано отдельно"
+
+
+def _contest_is_open(db):
+    if _setting(db, "contest_open", "0") != "1":
+        return False
+    return _now() <= _parse_local(CONTEST_DEADLINE)
+
+
+def _parent_mail_keyboard():
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="🎅  Я СОВЕРШЕННОЛЕТНИЙ РОДИТЕЛЬ / ОПЕКУН", callback_data="parent:confirm")],
+        [InlineKeyboardButton(text="✖  ОТМЕНА", callback_data="parent:cancel")],
+    ])
+
+
+def _daily_keyboard(db, user_id):
+    row = db.execute(
+        "SELECT enabled, voice_enabled FROM daily_subscriptions WHERE user_id=?",
+        (user_id,),
+    ).fetchone()
+    enabled = bool(row["enabled"]) if row else False
+    voice = bool(row["voice_enabled"]) if row else False
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(
+            text=("🔕 ОТКЛЮЧИТЬ ЕЖЕДНЕВНЫЕ ПОСЛАНИЯ" if enabled else "🔔 ВКЛЮЧИТЬ ЕЖЕДНЕВНЫЕ ПОСЛАНИЯ"),
+            callback_data=("daily:off" if enabled else "daily:on"),
+        )],
+        [InlineKeyboardButton(
+            text=("🎙 Голос: ВКЛЮЧЁН" if voice else "🎙 Голос: ВЫКЛЮЧЕН"),
+            callback_data=("daily:voice:off" if voice else "daily:voice:on"),
+        )],
+        [InlineKeyboardButton(text="🏠  ГЛАВНОЕ МЕНЮ", callback_data="menu:home")],
+    ])
+
+
+def _fallback_daily_message(today):
+    rng = random.Random(today.isoformat())
+    openings = [
+        "Сегодня эльфы устроили тайный конкурс на самую смешную шапку.",
+        "Снегурочка обнаружила в мастерской коробку с надписью «Открывать только с улыбкой».",
+        "Один олень попросил выходной, потому что всю ночь репетировал танец для ёлки.",
+        "В резиденции сегодня перепутали список подарков со списком мандаринов.",
+        "Мой главный эльф уверяет, что умеет предсказывать погоду по печенью.",
+        "Сегодня в моей книге чудес появилась новая страница — и она пока совершенно пустая.",
+        "Ночью снежинки устроили хоровод и случайно украсили даже мой валенок.",
+        "Почтовый снеговик принёс письмо, в котором было всего одно слово: «Улыбнись!»",
+        "Сегодня я назначил мандарин главным инспектором новогоднего настроения.",
+        "В мастерской подарков кто-то спрятал колпак, а подозревают даже самого Деда Мороза.",
+    ]
+    jokes = [
+        "Почему эльф не опаздывает? Потому что у него все дела по минутам — и часы с кукушкой.",
+        "Олень сказал, что он не толстый, а просто в праздничной комплектации.",
+        "Снеговик пошёл на фитнес, но тренер попросил его не таять от нагрузки.",
+        "Мой мешок подарков такой большой, что ему самому нужен отдельный билет.",
+        "Эльф спросил, можно ли положить в подарок ещё один подарок. Я сказал: «Это уже матрёшка!»",
+        "Почему ёлка не спорит? Потому что у неё всегда есть последний аргумент — верхушка.",
+        "Олень купил навигатор, но тот всё время говорит: «Поверните к ближайшей морковке».",
+        "Снегурочка сказала, что у меня отличная память. Я спросил: «Когда?» — и забыл.",
+    ]
+    tasks = [
+        "Маленькое задание: сегодня скажи кому-нибудь искреннее спасибо.",
+        "Секретный квест: найди вокруг одну красивую мелочь и порадуйся ей.",
+        "Подарок дня: пять минут без спешки и чашка чего-нибудь тёплого.",
+        "Миссия: отправь близкому человеку доброе сообщение без всякого повода.",
+        "Попробуй сегодня придумать название своей собственной новогодней сказке.",
+        "Пусть сегодня будет хотя бы один момент, который захочется запомнить.",
+        "Устрой мини-праздник: включи любимую песню и улыбнись.",
+        "Найди повод похвалить себя — даже за маленькое дело.",
+    ]
+    return (
+        rng.choice(openings) + "\n\n"
+        + rng.choice(jokes) + "\n\n"
+        + rng.choice(tasks)
+    )
+
+
+async def _daily_content_for(db, today):
+    key = today.isoformat()
+    row = db.execute(
+        "SELECT message FROM daily_content WHERE content_date=?", (key,)
+    ).fetchone()
+    if row:
+        return row["message"]
+
+    message = ""
+    provider = "local"
+    if generate_text and has_openai():
+        try:
+            message, provider = await generate_text(
+                prompt=(
+                    f"Создай совершенно новое короткое ежедневное послание Деда Мороза на {key}. "
+                    "На русском языке, 70-100 слов. Обязательно включи одну добрую смешную сценку "
+                    "из новогодней резиденции и одно маленькое доброе задание на день. "
+                    "Не повторяй банальные поздравления, не используй одинаковые зачины. "
+                    "Только безопасный семейный юмор, без обещаний выигрыша и без сбора личных данных."
+                ),
+                instructions=(
+                    "Ты — добрый сказочный Дед Мороз. Пиши живо, остроумно и по-доброму. "
+                    "Не проси личные данные, адреса, телефоны, деньги или фотографии. "
+                    "Не давай медицинских, юридических или опасных советов."
+                ),
+            )
+        except Exception as exc:
+            logging.warning("Daily AI text generation failed; using local variety: %s", str(exc)[:250])
+    if not message:
+        message = _fallback_daily_message(today)
+    db.execute(
+        "INSERT OR REPLACE INTO daily_content(content_date,message,created_at,provider) VALUES(?,?,?,?)",
+        (key, message[:2500], _local_iso(_now()), provider),
+    )
+    db.commit()
+    return message[:2500]
+
+
+async def _daily_audio_for(today, message):
+    key = today.isoformat()
+    if key in DAILY_AUDIO_CACHE:
+        return DAILY_AUDIO_CACHE[key]
+    if not DAILY_VOICE_ENABLED or not generate_voice_mp3 or not has_openai():
+        return None
+    try:
+        audio = await generate_voice_mp3(
+            "Хо-хо-хо! Привет, дорогой друг! " + message[:700],
+            voice="marin",
+            instructions="Это короткое бодрое утреннее новогоднее голосовое послание. Говори тепло и весело.",
+        )
+        DAILY_AUDIO_CACHE[key] = audio
+        return audio
+    except Exception as exc:
+        logging.warning("Daily audio generation failed: %s", str(exc)[:250])
+        return None
+
+
+async def _deliver_daily(bot, db, today):
+    content = await _daily_content_for(db, today)
+    audio = await _daily_audio_for(today, content)
+    subscribers = db.execute(
+        "SELECT u.user_id,u.first_name,s.voice_enabled FROM daily_subscriptions s "
+        "JOIN users u ON u.user_id=s.user_id WHERE s.enabled=1 ORDER BY u.user_id"
+    ).fetchall()
+    days_left = max(0, (date(2027, 1, 1) - today).days)
+    sent = 0
+    for user in subscribers:
+        user_id = user["user_id"]
+        existing = db.execute(
+            "SELECT status FROM daily_deliveries WHERE user_id=? AND delivery_date=?",
+            (user_id, today.isoformat()),
+        ).fetchone()
+        if existing:
+            continue
+        db.execute(
+            "INSERT INTO daily_deliveries(user_id,delivery_date,status) VALUES(?,?,'sending')",
+            (user_id, today.isoformat()),
+        )
+        db.commit()
+        name = (user["first_name"] or "друг")[:50]
+        text = (
+            f"🎅 <b>Доброе новогоднее утро, {name}!</b>\n\n"
+            f"До Нового года осталось <b>{days_left}</b> дней.\n\n"
+            + content
+            + "\n\n<i>Твой Дед Мороз. Голосовое сообщение создано с помощью ИИ.</i>"
+        )
+        voice_sent = 0
+        try:
+            await bot.send_message(user_id, text, parse_mode="HTML")
+            if audio and user["voice_enabled"]:
+                await bot.send_voice(
+                    user_id,
+                    BufferedInputFile(audio, filename="ded-moroz-daily.mp3"),
+                    caption="🎙 Голосовое послание Деда Мороза (голос создан ИИ).",
+                )
+                voice_sent = 1
+            db.execute(
+                "UPDATE daily_deliveries SET status='sent',voice_sent=? WHERE user_id=? AND delivery_date=?",
+                (voice_sent, user_id, today.isoformat()),
+            )
+            db.commit()
+            sent += 1
+        except Exception as exc:
+            logging.warning("Daily message delivery failed for %s: %s", user_id, str(exc)[:200])
+            db.execute(
+                "UPDATE daily_deliveries SET status='failed',error_text=? WHERE user_id=? AND delivery_date=?",
+                (str(exc)[:400], user_id, today.isoformat()),
+            )
+            db.commit()
+        await asyncio.sleep(0.06)
+    logging.info("Daily Santa messages for %s: %s sent of %s subscribers", today, sent, len(subscribers))
+
+
+async def daily_dispatch_loop(bot, db):
+    last_sync = 0
+    while True:
+        try:
+            now = _now()
+            try:
+                hour, minute = [int(x) for x in DAILY_MESSAGE_TIME.split(":", 1)]
+            except Exception:
+                hour, minute = 10, 0
+            if (now.hour, now.minute) >= (hour, minute):
+                await _deliver_daily(bot, db, now.date())
+            if time.time() - last_sync > 900:
+                await sync_pending_entries(db)
+                last_sync = time.time()
+        except Exception:
+            logging.exception("Daily dispatch loop error")
+        await asyncio.sleep(30)
+
+
+def register_enhancements(dp, bot, db, admin_ids, is_admin):
+    _ensure_schema(db)
+
+    @dp.callback_query(F.data == "menu:parents")
+    async def parent_mail_start(callback: CallbackQuery, state: FSMContext):
+        await callback.answer()
+        await state.clear()
+        if not _contest_is_open(db):
+            await callback.message.answer(
+                "💌 <b>ПОЧТА ДЕДА МОРОЗА ДЛЯ РОДИТЕЛЕЙ</b>\n\n"
+                "Сейчас идёт подготовка новогодней акции. Когда организатор опубликует "
+                "полные правила, почта откроется. Загляни чуть позже! 🎄",
+                parse_mode="HTML",
+                reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+                    [InlineKeyboardButton(text="🏠  ГЛАВНОЕ МЕНЮ", callback_data="menu:home")]
+                ]),
+            )
+            return
+        await callback.message.answer(
+            "💌 <b>ТАЙНАЯ ПОЧТА ДЛЯ РОДИТЕЛЕЙ</b>\n\n"
+            "В этом году Дед Мороз исполнит одну новогоднюю мечту: победитель получит "
+            "подарок, который сам укажет в письме. Фиксированного денежного лимита нет. 🎁\n\n"
+            "Участие бесплатное. Одна заявка от одного Telegram-аккаунта. "
+            "Приём до 24 декабря 2026 года, результаты — 25 декабря 2026 года.\n\n"
+            + (f"📜 <a href=\"{CONTEST_RULES_URL}\">Полные правила акции</a>\n\n" if CONTEST_RULES_URL else "")
+            + "Раздел только для совершеннолетних родителей или опекунов. "
+            "Не отправляйте имя ребёнка, адрес, телефон, школу или другие личные данные.",
+            parse_mode="HTML",
+            disable_web_page_preview=True,
+            reply_markup=_parent_mail_keyboard(),
+        )
+
+    @dp.callback_query(F.data == "parent:confirm")
+    async def parent_confirm(callback: CallbackQuery, state: FSMContext):
+        await callback.answer()
+        if not _contest_is_open(db):
+            await callback.message.answer("Приём заявок пока закрыт.")
+            return
+        await state.clear()
+        await state.set_state(ParentContestForm.city)
+        await callback.message.answer(
+            "🏙 <b>В каком городе вы живёте?</b>\n\n"
+            "Напишите только название города. Домашний адрес и индекс не нужны.",
+            parse_mode="HTML",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+                [InlineKeyboardButton(text="✖  ОТМЕНА", callback_data="parent:cancel")]
+            ]),
+        )
+
+    @dp.callback_query(F.data == "parent:cancel")
+    async def parent_cancel(callback: CallbackQuery, state: FSMContext):
+        await callback.answer("Заявка отменена")
+        await state.clear()
+        await callback.message.answer(
+            "Письмо пока оставим в чернильнице. Возвращайся, когда захочешь! 🎄",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+                [InlineKeyboardButton(text="🏠  ГЛАВНОЕ МЕНЮ", callback_data="menu:home")]
+            ]),
+        )
+
+    @dp.message(ParentContestForm.city, F.text)
+    async def parent_city(message: Message, state: FSMContext):
+        city = (message.text or "").strip()
+        blocked = re.search(r"\d|@|\b(strasse|straße|street|road|hausnummer|wohnung|postcode|postleitzahl|zip)\b", city, re.I)
+        if not 2 <= len(city) <= 70 or blocked:
+            await message.answer("Напишите только название города — без улицы, адреса, индекса и телефона.")
+            return
+        await state.update_data(parent_city=city)
+        await state.set_state(ParentContestForm.letter)
+        await message.answer(
+            "✉️ <b>Теперь напишите письмо Деду Морозу</b>\n\n"
+            "Одним сообщением расскажите о своей новогодней мечте и обязательно укажите "
+            "конкретный подарок. Чтобы я легко его нашёл в письме, начните первую строку так:\n"
+            "<code>Подарок: велосипед</code>\n\n"
+            "А ниже напишите всё, что хотите сказать Дедушке Морозу. "
+            "Не указывайте имя ребёнка, адрес, телефон или школу.",
+            parse_mode="HTML",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+                [InlineKeyboardButton(text="✖  ОТМЕНА", callback_data="parent:cancel")]
+            ]),
+        )
+
+    @dp.message(ParentContestForm.letter, F.text)
+    async def parent_letter(message: Message, state: FSMContext):
+        letter = (message.text or "").strip()
+        if len(letter) < 12:
+            await message.answer("Письмо получилось совсем коротким. Напишите хотя бы пару предложений и укажите подарок первой строкой.")
+            return
+        if len(letter) > 1600:
+            await message.answer("Письмо слишком длинное. Пожалуйста, сократите его до 1600 символов.")
+            return
+        if re.search(r"(?:\+?\d[\d\s().-]{7,}\d|\b\d{5}\b)", letter):
+            await message.answer("Пожалуйста, удалите из письма телефоны, адреса и почтовые индексы. Для участия они не нужны.")
+            return
+        data = await state.get_data()
+        user = message.from_user
+        created = _local_iso(_now())
+        wish = _extract_wish(letter)
+        try:
+            cursor = db.execute(
+                """INSERT INTO parent_entries
+                   (user_id,username,first_name,city,wish,letter,created_at,adult_confirmed,status)
+                   VALUES(?,?,?,?,?,?,?,1,'eligible')""",
+                (
+                    user.id, user.username or "", user.first_name or "",
+                    data.get("parent_city", ""), wish, letter, created,
+                ),
+            )
+            db.commit()
+            entry_id = cursor.lastrowid
+        except sqlite3.IntegrityError:
+            await state.clear()
+            await message.answer(
+                "🎅 Ваше письмо уже зарегистрировано! Одна заявка от одного Telegram-аккаунта. "
+                "Спасибо, что участвуете!",
+                reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+                    [InlineKeyboardButton(text="🏠  ГЛАВНОЕ МЕНЮ", callback_data="menu:home")]
+                ]),
+            )
+            return
+
+        await state.clear()
+        synced = await _sync_entry(db, entry_id)
+        sync_note = "" if synced else "\n\n<i>Заявка сохранена в резиденции; синхронизация с таблицей ожидает настройки Google Sheets.</i>"
+        await message.answer(
+            "🎅 <b>ХО-ХО-ХО! ВАШЕ ПИСЬМО ПОЛУЧЕНО!</b>\n\n"
+            "Я бережно записал вашу мечту в свою волшебную книгу. 🎁\n\n"
+            "Ваша заявка зарегистрирована. 25 декабря 2026 года я снова напишу вам "
+            "сюда и сообщу результаты розыгрыша. Возможно, именно ваш подарок отправится "
+            "в путь из моей резиденции!\n\n"
+            "Спасибо за доверие и новогоднее настроение. ❤️"
+            + sync_note,
+            parse_mode="HTML",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+                [InlineKeyboardButton(text="🎄  В РЕЗИДЕНЦИЮ", callback_data="menu:home")]
+            ]),
+        )
+
+    @dp.callback_query(F.data == "menu:daily")
+    async def daily_menu(callback: CallbackQuery):
+        await callback.answer()
+        row = db.execute(
+            "SELECT enabled,voice_enabled FROM daily_subscriptions WHERE user_id=?",
+            (callback.from_user.id,),
+        ).fetchone()
+        enabled = bool(row["enabled"]) if row else False
+        voice = bool(row["voice_enabled"]) if row else False
+        await callback.message.answer(
+            "🔔 <b>ЕЖЕДНЕВНАЯ ПОЧТА ДЕДА МОРОЗА</b>\n\n"
+            "Каждое утро в 10:00 по времени Германии я могу присылать новое послание, "
+            "шутку, маленькую сказку и точный обратный отсчёт до Нового года. "
+            "Голосовое сообщение можно включить отдельно.\n\n"
+            f"Текстовые послания: <b>{'включены' if enabled else 'выключены'}</b>\n"
+            f"Голосовые послания: <b>{'включены' if voice else 'выключены'}</b>\n\n"
+            "Подписку можно отключить в любой момент.",
+            parse_mode="HTML",
+            reply_markup=_daily_keyboard(db, callback.from_user.id),
+        )
+
+    @dp.callback_query(F.data == "daily:on")
+    async def daily_on(callback: CallbackQuery):
+        await callback.answer("Ежедневные послания включены")
+        db.execute(
+            """INSERT INTO daily_subscriptions(user_id,enabled,voice_enabled,updated_at)
+               VALUES(?,1,0,?) ON CONFLICT(user_id) DO UPDATE SET enabled=1,updated_at=excluded.updated_at""",
+            (callback.from_user.id, _local_iso(_now())),
+        )
+        db.commit()
+        await callback.message.edit_reply_markup(reply_markup=_daily_keyboard(db, callback.from_user.id))
+
+    @dp.callback_query(F.data == "daily:off")
+    async def daily_off(callback: CallbackQuery):
+        await callback.answer("Ежедневные послания отключены")
+        db.execute(
+            """INSERT INTO daily_subscriptions(user_id,enabled,voice_enabled,updated_at)
+               VALUES(?,0,0,?) ON CONFLICT(user_id) DO UPDATE SET enabled=0,voice_enabled=0,updated_at=excluded.updated_at""",
+            (callback.from_user.id, _local_iso(_now())),
+        )
+        db.commit()
+        await callback.message.edit_reply_markup(reply_markup=_daily_keyboard(db, callback.from_user.id))
+
+    @dp.callback_query(F.data == "daily:voice:on")
+    async def daily_voice_on(callback: CallbackQuery):
+        await callback.answer("Голосовые послания включены")
+        db.execute(
+            """INSERT INTO daily_subscriptions(user_id,enabled,voice_enabled,updated_at)
+               VALUES(?,1,1,?) ON CONFLICT(user_id) DO UPDATE SET enabled=1,voice_enabled=1,updated_at=excluded.updated_at""",
+            (callback.from_user.id, _local_iso(_now())),
+        )
+        db.commit()
+        await callback.message.edit_reply_markup(reply_markup=_daily_keyboard(db, callback.from_user.id))
+
+    @dp.callback_query(F.data == "daily:voice:off")
+    async def daily_voice_off(callback: CallbackQuery):
+        await callback.answer("Голосовые послания отключены")
+        db.execute(
+            "UPDATE daily_subscriptions SET voice_enabled=0,updated_at=? WHERE user_id=?",
+            (_local_iso(_now()), callback.from_user.id),
+        )
+        db.commit()
+        await callback.message.edit_reply_markup(reply_markup=_daily_keyboard(db, callback.from_user.id))
+
+    @dp.callback_query(F.data == "menu:story")
+    async def daily_story(callback: CallbackQuery):
+        await callback.answer()
+        await _send_generated_fun(callback.message, "story", callback.from_user.first_name or "друг")
+
+    @dp.callback_query(F.data == "menu:joke")
+    async def daily_joke(callback: CallbackQuery):
+        await callback.answer()
+        await _send_generated_fun(callback.message, "joke", callback.from_user.first_name or "друг")
+
+    @dp.message(Command("conteststats"))
+    async def contest_stats(message: Message):
+        if not is_admin(message.from_user.id):
+            return
+        total = db.execute("SELECT COUNT(*) n FROM parent_entries").fetchone()["n"]
+        synced = db.execute("SELECT COUNT(*) n FROM parent_entries WHERE sheet_synced=1").fetchone()["n"]
+        eligible = db.execute("SELECT COUNT(*) n FROM parent_entries WHERE status='eligible'").fetchone()["n"]
+        draw = db.execute("SELECT COUNT(*) n FROM contest_draws").fetchone()["n"]
+        await message.answer(
+            "📊 <b>ПОЧТА ДЕДА МОРОЗА — СТАТИСТИКА</b>\n\n"
+            f"Всего заявок: <b>{total}</b>\n"
+            f"Синхронизировано с Google Sheets: <b>{synced}</b>\n"
+            f"Ожидают синхронизации: <b>{total-synced}</b>\n"
+            f"Допущено к розыгрышу: <b>{eligible}</b>\n"
+            f"Розыгрышей проведено: <b>{draw}</b>\n"
+            f"Google Sheets: <b>{'настроен' if SHEET_ID and os.getenv('GOOGLE_SERVICE_ACCOUNT_JSON') else 'не настроен'}</b>",
+            parse_mode="HTML",
+        )
+
+    @dp.message(Command("opencontest"))
+    async def open_contest(message: Message):
+        if not is_admin(message.from_user.id):
+            return
+        if not (CONTEST_RULES_URL and CONTEST_ORGANIZER and CONTEST_DELIVERY_AREA):
+            await message.answer(
+                "Сначала добавь в Railway Variables три значения:\n"
+                "<code>CONTEST_RULES_URL</code> — публичная страница полных правил;\n"
+                "<code>CONTEST_ORGANIZER</code> — имя/название организатора;\n"
+                "<code>CONTEST_DELIVERY_AREA</code> — территория доставки подарка.\n\n"
+                "Пока этих данных нет, приём заявок не открываю.",
+                parse_mode="HTML",
+            )
+            return
+        _set_setting(db, "contest_open", "1")
+        await message.answer(
+            "🎄 Приём заявок открыт. Проверь полные правила и территорию доставки перед публичным приглашением участников."
+        )
+
+    @dp.message(Command("closecontest"))
+    async def close_contest(message: Message):
+        if not is_admin(message.from_user.id):
+            return
+        _set_setting(db, "contest_open", "0")
+        await message.answer("📮 Приём новых заявок закрыт.")
+
+    @dp.message(Command("conteststats"))
+    async def contest_stats_duplicate(message: Message):
+        # The primary command handler above is authoritative; this name is never used.
+        return
+
+    @dp.message(Command("drawwinner"))
+    async def draw_winner(message: Message):
+        if not is_admin(message.from_user.id):
+            return
+        existing = db.execute("SELECT * FROM contest_draws ORDER BY id DESC LIMIT 1").fetchone()
+        if existing:
+            await message.answer(
+                f"🏆 Победитель уже выбран: <code>{existing['winner_user_id']}</code>. "
+                "Повторный розыгрыш заблокирован.",
+                parse_mode="HTML",
+            )
+            return
+        if _now() < _parse_local(CONTEST_DRAW_AT):
+            await message.answer(
+                f"Розыгрыш разрешён не раньше {_parse_local(CONTEST_DRAW_AT).strftime('%d.%m.%Y %H:%M')} "
+                f"({TZ_NAME})."
+            )
+            return
+        if _setting(db, "contest_open", "0") == "1" and _now() <= _parse_local(CONTEST_DEADLINE):
+            await message.answer("Сначала закрой приём заявок командой /closecontest.")
+            return
+        entries = db.execute(
+            "SELECT * FROM parent_entries WHERE status='eligible' ORDER BY id"
+        ).fetchall()
+        if not entries:
+            await message.answer("Пока нет допущенных заявок — победителя выбрать нельзя.")
+            return
+        winner = secrets.choice(entries)
+        draw_date = _local_iso(_now())
+        db.execute(
+            """INSERT INTO contest_draws(draw_date,winner_user_id,winner_username,city,wish,letter,created_at)
+               VALUES(?,?,?,?,?,?,?)""",
+            (draw_date, winner["user_id"], winner["username"], winner["city"], winner["wish"], winner["letter"], draw_date),
+        )
+        db.execute(
+            "UPDATE parent_entries SET status=CASE WHEN user_id=? THEN 'winner' ELSE 'not_selected' END",
+            (winner["user_id"],),
+        )
+        db.commit()
+
+        row = [
+            draw_date,
+            ("@" + winner["username"]) if winner["username"] else "",
+            winner["city"],
+            str(winner["user_id"]),
+            winner["wish"],
+            winner["letter"],
+            "Победитель выбран случайным образом; уведомление отправлено",
+            "Ожидает согласования и отправки подарка",
+        ]
+        try:
+            await asyncio.to_thread(_append_sheet_row, "Розыгрыш", row, None)
+        except Exception as exc:
+            logging.warning("Could not write winner to Google Sheet: %s", str(exc)[:250])
+
+        try:
+            await bot.send_message(
+                winner["user_id"],
+                "🎅 <b>ХО-ХО-ХО! ВЫ ПОБЕДИЛИ!</b>\n\n"
+                "Дед Мороз выбрал именно вашу заявку! 🎁\n"
+                f"Ваш город: <b>{winner['city']}</b>\n"
+                f"Ваша мечта: <b>{winner['wish']}</b>\n\n"
+                "Я скоро свяжусь с вами, чтобы согласовать подарок и его доставку. "
+                "Пожалуйста, пока не отправляйте адрес или телефон в общий чат.",
+                parse_mode="HTML",
+            )
+        except Exception as exc:
+            logging.warning("Winner notification failed for %s: %s", winner["user_id"], str(exc)[:200])
+        await message.answer(
+            "🏆 <b>ПОБЕДИТЕЛЬ ВЫБРАН</b>\n\n"
+            f"Telegram ID: <code>{winner['user_id']}</code>\n"
+            f"Ник: @{winner['username'] or 'не указан'}\n"
+            f"Город: {winner['city']}\n"
+            f"Подарок: {winner['wish']}\n\n"
+            "Проверь данные и свяжись с победителем для согласования доставки.",
+            parse_mode="HTML",
+        )
+
+    @dp.message(Command("dailytest"))
+    async def daily_test(message: Message):
+        if not is_admin(message.from_user.id):
+            return
+        content = await _daily_content_for(db, _now().date())
+        days_left = max(0, (date(2027, 1, 1) - _now().date()).days)
+        await message.answer(
+            f"🎅 <b>ТЕСТ ЕЖЕДНЕВНОГО ПОСЛАНИЯ</b>\n\n"
+            f"До Нового года осталось {days_left} дней.\n\n{content}",
+            parse_mode="HTML",
+        )
+
+    # Start the background delivery loop once per process.
+    asyncio.create_task(daily_dispatch_loop(bot, db))
+
+
+async def _send_generated_fun(message, kind, first_name):
+    if kind == "story":
+        prompt = (
+            f"Придумай короткую оригинальную зимнюю сказку для всей семьи на русском языке, "
+            f"главный герой — {first_name[:40]}. 120-160 слов, добрый юмор, неожиданный финал, "
+            "никакого страха, опасных поступков или морализаторства."
+        )
+        fallback = (
+            f"Однажды {first_name[:40]} нашёл у ёлки крошечный колокольчик. "
+            "Он звенел только тогда, когда кто-то совершал доброе дело. "
+            "К вечеру колокольчик так развеселился, что позвал на танец даже снежную бабушку. "
+            "А утром под ёлкой появился подарок с запиской: «Продолжай творить добро — "
+            "и волшебство будет находить тебя само». 🎄"
+        )
+        title = "📖 <b>СКАЗКА ОТ ДЕДА МОРОЗА</b>"
+        instructions = "Ты добрый сказочник для семейной аудитории. Не пиши страшное или опасное."
+    else:
+        prompt = (
+            f"Придумай одну новую добрую короткую новогоднюю шутку на русском языке для {first_name[:40]}. "
+            "Без грубости, унижения, политики, сексуальных тем и опасных советов."
+        )
+        fallback = random.choice([
+            "Почему олень не пользуется навигатором? Потому что он и так всегда знает, где север! 🦌",
+            "Эльф сказал, что работает удалённо. Теперь он прячется в удалённой части мастерской. 😂",
+            "Дед Мороз спросил снеговика, как дела. Тот ответил: «Пока держусь, но дедлайны тают!» ☃️",
+            "Почему ёлка такая спокойная? У неё все проблемы уже украшены гирляндой. 🎄",
+        ])
+        title = "😂 <b>УЛЫБКА ОТ ДЕДА МОРОЗА</b>"
+        instructions = "Ты автор доброго семейного юмора. Не используй оскорбления или взрослые темы."
+    answer = fallback
+    if generate_text and has_openai():
+        try:
+            answer, _ = await generate_text(prompt, instructions)
+        except Exception as exc:
+            logging.warning("Story/joke AI generation failed: %s", str(exc)[:200])
+    await message.answer(
+        title + "\n\n" + answer + "\n\n<i>Твой Дед Мороз 🎅</i>",
+        parse_mode="HTML",
+    )
