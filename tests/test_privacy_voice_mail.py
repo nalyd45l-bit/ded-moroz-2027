@@ -75,6 +75,13 @@ class PrivacyAndVoiceMailTests(unittest.TestCase):
         self.assertIn("[email скрыт]", text)
         self.assertIn("[номер скрыт]", text)
 
+    def test_safety_identifier_is_stable_and_does_not_expose_user_id(self):
+        first = bot.user_safety_identifier(70707)
+        second = bot.user_safety_identifier(70707)
+        self.assertEqual(first, second)
+        self.assertEqual(len(first), 64)
+        self.assertNotIn("70707", first)
+
 
 if __name__ == "__main__":
     unittest.main()
