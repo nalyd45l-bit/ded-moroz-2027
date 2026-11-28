@@ -69,6 +69,7 @@ dp = Dispatcher()
 client = None
 bot_username = ""
 active_users = set()
+active_media = set()
 db = None
 STARTED_AT = time.time()
 
@@ -277,15 +278,16 @@ def media_usage_today(user_id, media_type):
 def record_media_generation(user_id, media_type, model):
     today = datetime.now(timezone.utc).date().isoformat()
     now = int(time.time())
-    column = "voice_count" if media_type == "voice" else "image_count"
-    db.execute(
-        """INSERT INTO media_usage (user_id, usage_date, voice_count, image_count)
-           VALUES (?, ?, ?, ?)
-           ON CONFLICT(user_id, usage_date)
-           DO UPDATE SET """ + column + " = " + column + " + 1",
-        (user_id, today, 1 if media_type == "voice" else 0,
-         1 if media_type == "image" else 0),
-    )
+    if media_type in {"voice", "image"}:
+        column = "voice_count" if media_type == "voice" else "image_count"
+        db.execute(
+            """INSERT INTO media_usage (user_id, usage_date, voice_count, image_count)
+               VALUES (?, ?, ?, ?)
+               ON CONFLICT(user_id, usage_date)
+               DO UPDATE SET """ + column + " = " + column + " + 1",
+            (user_id, today, 1 if media_type == "voice" else 0,
+             1 if media_type == "image" else 0),
+        )
     db.execute(
         "INSERT INTO media_events (user_id, media_type, model, created_at) VALUES (?, ?, ?, ?)",
         (user_id, media_type, model, now),
@@ -415,10 +417,10 @@ async def send_personal_voice_greeting(message, first_name):
         )
         await message.answer_voice(
             BufferedInputFile(mp3, filename="ded-moroz-greeting.mp3"),
-            caption=f"🎅 Привет, {html.escape(safe_name)}! Это Дед Мороз.",
+            caption=f"🎅 Привет, {safe_name}! Это Дед Мороз.",
         )
         mark_voice_greeting_sent(user_id)
-        record_media_generation(user_id, "voice", TTS_MODEL)
+        record_media_generation(user_id, "welcome_voice", TTS_MODEL)
     except Exception as exc:
         logging.exception("Personalized voice greeting failed for user %s", user_id)
         record_generation_error(user_id, exc, TTS_MODEL)
@@ -476,7 +478,7 @@ def admin_stats_text():
         "SELECT COUNT(*) AS n FROM generation_errors"
     ).fetchone()["n"]
     voice_total = db.execute(
-        "SELECT COUNT(*) AS n FROM media_events WHERE media_type = 'voice'"
+        "SELECT COUNT(*) AS n FROM media_events WHERE media_type IN ('voice', 'welcome_voice')"
     ).fetchone()["n"]
     image_total = db.execute(
         "SELECT COUNT(*) AS n FROM media_events WHERE media_type = 'image'"
@@ -1256,12 +1258,16 @@ async def make_prediction_voice(callback: CallbackQuery):
     if media_usage_today(user_id, "voice") >= VOICE_DAILY_LIMIT:
         await callback.answer("🎙 На сегодня лимит голосовых предсказаний исчерпан. Загляни завтра!", show_alert=True)
         return
+    if user_id in active_media:
+        await callback.answer("Дед Мороз уже записывает твоё послание. Подожди немного!", show_alert=True)
+        return
 
     saved = get_last_prediction(user_id)
     if not saved:
         await callback.answer("Сначала получи предсказание.", show_alert=True)
         return
 
+    active_media.add(user_id)
     await callback.answer("🎅 Дед Мороз готовит голосовое послание…")
     progress = await callback.message.answer("🎙 <b>Дед Мороз настраивает голос…</b>", parse_mode="HTML")
     name = saved["first_name"] or "друг"
@@ -1279,7 +1285,7 @@ async def make_prediction_voice(callback: CallbackQuery):
         await progress.delete()
         await callback.message.answer_voice(
             BufferedInputFile(mp3, filename="ded-moroz-prediction.mp3"),
-            caption=f"🎅 Голосовое предсказание для {html.escape(name)}",
+            caption=f"🎅 Голосовое предсказание для {name}",
         )
         record_media_generation(user_id, "voice", TTS_MODEL)
     except Exception as exc:
@@ -1288,6 +1294,8 @@ async def make_prediction_voice(callback: CallbackQuery):
         await progress.edit_text(
             "🌨 Не получилось записать голосовое послание. Попробуй немного позже."
         )
+    finally:
+        active_media.discard(user_id)
 
 
 @dp.callback_query(F.data == "media:image")
@@ -1296,12 +1304,16 @@ async def make_prediction_image(callback: CallbackQuery):
     if media_usage_today(user_id, "image") >= IMAGE_DAILY_LIMIT:
         await callback.answer("🖼 На сегодня лимит открыток исчерпан. Загляни завтра!", show_alert=True)
         return
+    if user_id in active_media:
+        await callback.answer("Дед Мороз уже рисует твою открытку. Подожди немного!", show_alert=True)
+        return
 
     saved = get_last_prediction(user_id)
     if not saved:
         await callback.answer("Сначала получи предсказание.", show_alert=True)
         return
 
+    active_media.add(user_id)
     await callback.answer("✨ Рисую твою открытку…")
     progress = await callback.message.answer(
         "🖼 <b>Дед Мороз рисует персональную открытку…</b>\n"
@@ -1333,6 +1345,8 @@ async def make_prediction_image(callback: CallbackQuery):
         await progress.edit_text(
             "🌨 Волшебная кисть сегодня капризничает. Попробуй создать открытку чуть позже."
         )
+    finally:
+        active_media.discard(user_id)
 
 
 # ---------- FALLBACK FOR UNEXPECTED MESSAGES ----------
