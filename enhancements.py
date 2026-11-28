@@ -584,12 +584,16 @@ def register_enhancements(dp, bot, db, admin_ids, is_admin):
         except Exception:
             action = ""
         routes = {
-            "predict": ("🎁  ПОЛУЧИТЬ ПОЗДРАВЛЕНИЕ", "menu:predict"),
-            "postcards": ("🖼  ОТКРЫТЬ МАСТЕРСКУЮ ОТКРЫТОК", "menu:postcards"),
-            "parents": ("💌  ПОЧТА ДЛЯ РОДИТЕЛЕЙ", "menu:parents"),
-            "story": ("📖  РАССКАЗАТЬ СКАЗКУ", "menu:story"),
-            "joke": ("😂  РАССМЕШИТЬ МЕНЯ", "menu:joke"),
-            "daily": ("🔔  ЕЖЕДНЕВНАЯ ПОЧТА", "menu:daily"),
+            "predict": ("🎁 Предсказание", "menu:predict"),
+            "postcards": ("🖼 Открытка", "menu:postcards"),
+            "parents": ("💌 Почта родителей", "menu:parents"),
+            "story": ("📖 Сказка", "menu:story"),
+            "joke": ("😂 Шутка", "menu:joke"),
+            "daily": ("🔔 Каждый день", "menu:daily"),
+            "talk": ("🎙 Поговорить с Дедом Морозом", "menu:talk"),
+            "letter": ("💌 Написать письмо", "menu:letter"),
+            "surprise": ("🎁 Сюрприз дня", "menu:surprise"),
+            "voices": ("🎭 Выбрать голос", "menu:voices"),
         }
         if action not in routes:
             await message.answer("Не понял выбор. Открой резиденцию ещё раз через /start.")
@@ -806,12 +810,16 @@ def register_enhancements(dp, bot, db, admin_ids, is_admin):
     @dp.callback_query(F.data == "menu:story")
     async def daily_story(callback: CallbackQuery):
         await callback.answer()
-        await _send_generated_fun(callback.message, "story", "")
+        await _send_generated_fun(
+            callback.message, "story", "", user_id=callback.from_user.id
+        )
 
     @dp.callback_query(F.data == "menu:joke")
     async def daily_joke(callback: CallbackQuery):
         await callback.answer()
-        await _send_generated_fun(callback.message, "joke", "")
+        await _send_generated_fun(
+            callback.message, "joke", "", user_id=callback.from_user.id
+        )
 
     @dp.message(Command("conteststats"))
     async def contest_stats(message: Message):
@@ -981,7 +989,7 @@ def register_enhancements(dp, bot, db, admin_ids, is_admin):
     asyncio.create_task(daily_dispatch_loop(bot, db, admin_ids))
 
 
-async def _send_generated_fun(message, kind, first_name=""):
+async def _send_generated_fun(message, kind, first_name="", user_id=None):
     if kind == "story":
         heroes = [
             "эльф Тимка", "оленёнок Руди", "снеговик Пухлик",
@@ -1041,17 +1049,19 @@ async def _send_generated_fun(message, kind, first_name=""):
     )
     if generate_voice_mp3 and has_openai():
         try:
-            audio = await generate_voice_mp3(
+            # Import at call time: bot.py registers this extension after its own
+            # helpers are defined, so the selected character voice is available.
+            from bot import send_character_voice
+            await send_character_voice(
+                message,
                 answer[:1400],
-                voice="cedar",
-                instructions=(
-                    "Speak Russian as a warm, deep, friendly Santa storyteller. "
-                    "Read this short fairytale or joke naturally, with clear diction and gentle emotion."
+                caption=(
+                    "📖 Сказку рассказывает Дед Мороз. Голос создан с помощью ИИ."
+                    if kind == "story"
+                    else "😂 Шутку рассказывает Дед Мороз. Голос создан с помощью ИИ."
                 ),
-            )
-            await message.answer_voice(
-                BufferedInputFile(audio, filename=f"ded-moroz-{kind}.mp3"),
-                caption="🎙 Голосовое послание Деда Мороза. Голос создан с помощью ИИ.",
+                user_id=user_id,
+                filename=f"ded-moroz-{kind}.mp3",
             )
         except Exception as exc:
             logging.warning("Could not voice a %s for the user: %s", kind, str(exc)[:200])
