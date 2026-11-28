@@ -885,7 +885,11 @@ async def index_page(request: web.Request) -> web.Response:
     index_file = WEBAPP_DIR / "index.html"
     if not index_file.is_file():
         raise web.HTTPNotFound(text="Mini App entry point is missing.")
-    return web.FileResponse(index_file)
+    response = web.FileResponse(index_file)
+    response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+    response.headers["Pragma"] = "no-cache"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    return response
 
 
 async def favicon(request: web.Request) -> web.Response:
