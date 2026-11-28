@@ -1583,7 +1583,7 @@ async def voice_preview(callback: CallbackQuery):
         )
         await callback.message.answer_voice(
             BufferedInputFile(mp3, filename=f"voice-{voice_name.lower()}.mp3"),
-            caption=f"🎙 Проба голоса: {VOICE_CATALOG[voice_name]['label']}",
+            caption=f"🎙 Проба голоса: {VOICE_CATALOG[voice_name]['label']}. Голос создан с помощью ИИ.",
         )
         record_voice_preview(user_id)
     except Exception as exc:
@@ -2298,7 +2298,13 @@ async def make_prediction_voice(callback: CallbackQuery):
     active_media.add(user_id)
     progress = None
     name = saved["first_name"] or "друг"
+    is_child_prediction = "реб" in (saved["mode"] or "").lower()
     spoken_text = (
+        "Хо-хо-хо! Привет, дорогой друг! Это Дед Мороз. "
+        "Пусть две тысячи двадцать седьмой год принесёт тебе добрые открытия, "
+        "весёлые приключения и много поводов улыбаться!"
+        if is_child_prediction
+        else
         f"Приветствую тебя, {name}! Я Дед Мороз. "
         "Вот что моя волшебная книга приготовила для тебя на две тысячи двадцать седьмой год. "
         + saved["prediction"][:1300]
@@ -2315,7 +2321,7 @@ async def make_prediction_voice(callback: CallbackQuery):
         )
         await callback.message.answer_voice(
             BufferedInputFile(mp3, filename="ded-moroz-prediction.mp3"),
-            caption=f"🎅 Голосовое предсказание для {name}",
+            caption=f"🎅 Голосовое предсказание для {html.escape(name)}. Голос создан с помощью ИИ.",
         )
         try:
             await progress.delete()
