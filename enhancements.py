@@ -27,13 +27,13 @@ from aiogram.types import (
 try:
     from ai_provider import (
         generate_text, generate_voice_mp3, transcribe_audio as provider_transcribe_audio,
-        has_openai,
+        has_ai,
     )
 except Exception:  # local templates remain available if the optional provider is unavailable
     generate_text = None
     generate_voice_mp3 = None
     provider_transcribe_audio = None
-    def has_openai():
+    def has_ai():
         return False
 
 TZ_NAME = os.getenv("BOT_TIMEZONE", "Europe/Berlin")
@@ -392,7 +392,7 @@ async def _daily_audio_for(today, message):
     key = today.isoformat()
     if key in DAILY_AUDIO_CACHE:
         return DAILY_AUDIO_CACHE[key]
-    if not DAILY_VOICE_ENABLED or not generate_voice_mp3 or not has_openai():
+    if not DAILY_VOICE_ENABLED or not generate_voice_mp3 or not has_ai():
         return None
     try:
         audio = await generate_voice_mp3(
@@ -876,8 +876,8 @@ def register_enhancements(dp, bot, db, admin_ids, is_admin):
         current_state = await state.get_state()
         if current_state not in {ParentContestForm.city.state, ParentContestForm.letter.state}:
             raise SkipHandler
-        if not has_openai() or not provider_transcribe_audio:
-            await message.answer("Голосовая запись недоступна: администратору нужно подключить OPENAI_API_KEY.")
+        if not has_ai() or not provider_transcribe_audio:
+            await message.answer("Голосовая запись временно недоступна. Попробуйте ещё раз немного позже.")
             return
         media = message.voice or message.audio or message.document
         if media is None:
@@ -1261,7 +1261,7 @@ async def _send_generated_fun(message, kind, first_name="", user_id=None):
         title + "\n\n" + html.escape(answer) + "\n\n<i>Твой Дед Мороз 🎅</i>",
         parse_mode="HTML",
     )
-    if generate_voice_mp3 and has_openai():
+    if generate_voice_mp3 and has_ai():
         try:
             # Import at call time: bot.py registers this extension after its own
             # helpers are defined, so the selected character voice is available.
