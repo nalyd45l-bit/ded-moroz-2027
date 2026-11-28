@@ -1501,6 +1501,24 @@ def local_santa_talk_reply(user_text):
     ])
 
 
+async def begin_santa_talk(message: Message, state: FSMContext):
+    await state.clear()
+    await state.set_state(TalkForm.active)
+    voice_note = (
+        "Голосовой разбор и голосовые ответы готовы."
+        if has_openai()
+        else "Сейчас могу отвечать текстом; голосовые функции появятся после настройки голосового сервиса."
+    )
+    await message.answer(
+        "🎙 <b>РАЗГОВОР С ДЕДОМ МОРОЗОМ</b>\\n\\n"
+        "Напиши сообщение или отправь голосовое. Я пойму речь, отвечу по смыслу, "
+        "расскажу сказку, пошучу или поддержу разговор. Имя и анкета не нужны.\\n\\n"
+        + voice_note,
+        parse_mode="HTML",
+        reply_markup=talk_keyboard(),
+    )
+
+
 async def generate_santa_talk_reply(user_id, user_text):
     history = get_talk_history(user_id, limit=12)
     prompt = json.dumps(history, ensure_ascii=False)
@@ -1678,6 +1696,17 @@ async def menu_command(message: Message, state: FSMContext):
     await show_menu(message, state)
 
 
+@dp.message(Command("talk"))
+async def talk_command(message: Message, state: FSMContext):
+    await begin_santa_talk(message, state)
+
+
+@dp.message(Command("talkreset"))
+async def talk_reset_command(message: Message):
+    clear_talk_history(message.from_user.id)
+    await message.answer("🧹 История разговора очищена. Можем начать заново.")
+
+
 @dp.message(Command("help"))
 async def help_command(message: Message, state: FSMContext):
     await show_help(message, state)
@@ -1753,11 +1782,61 @@ async def menu_predict(callback: CallbackQuery, state: FSMContext):
     await begin_prediction(callback.message, state)
 
 
+@dp.callback_query(F.data == "menu:talk")
+async def menu_talk(callback: CallbackQuery, state: FSMContext):
+    await callback.answer()
+    await remove_inline_keyboard(callback)
+    await begin_santa_talk(callback.message, state)
+
+
+@dp.callback_query(F.data == "talk:reset")
+async def talk_reset(callback: CallbackQuery, state: FSMContext):
+    await callback.answer("История очищена")
+    clear_talk_history(callback.from_user.id)
+    await state.set_state(TalkForm.active)
+    await callback.message.answer(
+        "🧹 Всё чисто! Давай начнём новую беседу. Можешь говорить или писать.",
+        reply_markup=talk_keyboard(),
+    )
+
+
+@dp.callback_query(F.data == "talk:stop")
+async def talk_stop(callback: CallbackQuery, state: FSMContext):
+    await callback.answer("До новых встреч!")
+    await show_menu(callback.message, state)
+
+
 @dp.callback_query(F.data == "menu:help")
 async def menu_help(callback: CallbackQuery, state: FSMContext):
     await callback.answer()
     await remove_inline_keyboard(callback)
     await show_help(callback.message, state)
+
+
+@dp.callback_query(F.data == "menu:parents_info")
+async def menu_parents_info(callback: CallbackQuery, state: FSMContext):
+    await callback.answer()
+    await state.clear()
+    await callback.message.answer(
+        "👨‍👩‍👧 <b>ИНФОРМАЦИЯ ДЛЯ РОДИТЕЛЕЙ</b>\\n"
+        "━━━━━━━━━━━━━━━━━━\\n\\n"
+        "Для обычных сказок, предсказаний, открыток без фото и разговора с Дедом Морозом "
+        "не нужно вводить имя, возраст, адрес, телефон или школу. Бот не спрашивает эти данные.\\n\\n"
+        "🎙 Голосовые сообщения распознаются голосовым сервисом, а ответы могут озвучиваться. "
+        "Не отправляйте в голосовых сообщениях пароли, адреса, телефоны и другие личные данные.\\n"
+        "🖼 Открытки создаются без загрузки фотографий.\\n"
+        "💌 Обычное письмо Деду Морозу можно отправить только один раз с одного Telegram-аккаунта.\\n\\n"
+        "🎁 Отдельная почта родителей — добровольный розыгрыш для родителей и опекунов. "
+        "Подтверждение 18+ требуется только для участия в этом розыгрыше, а не для обычного общения. "
+        "Для заявки нужны город и желаемый подарок; адрес доставки запрашивается только у победителя.\\n\\n"
+        "Историю голосового разговора можно очистить кнопкой в режиме беседы или командой /talkreset.",
+        parse_mode="HTML",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="💌  ПОЧТА РОДИТЕЛЕЙ И РОЗЫГРЫШ", callback_data="menu:parents")],
+            [InlineKeyboardButton(text="🎙  ПОГОВОРИТЬ С ДЕДОМ МОРОЗОМ", callback_data="menu:talk")],
+            [InlineKeyboardButton(text="🏠  ГЛАВНОЕ МЕНЮ", callback_data="menu:home")],
+        ]),
+    )
 
 
 @dp.callback_query(F.data == "menu:history")
@@ -2498,30 +2577,37 @@ async def transcribe_voice_message(message: Message):
 @dp.message(F.voice)
 async def voice_question_answer(message: Message, state: FSMContext):
     current_state = await state.get_state()
-    supported_states = {Form.name.state, Form.year.state, Form.dream.state, Form.letter.state}
-    if current_state not in supported_states:
+
+    if current_state and current_state.startswith("ParentContestForm:"):
         await message.answer(
-            "🎙 Я умею принимать голосовые ответы во время анкеты. "
-            "Нажми «Создать предсказание» и отправляй голосом ответы на вопросы.",
-            reply_markup=menu_keyboard(message.from_user.id),
+            "Для заявки в родительский розыгрыш пока отправь город и письмо текстом. "
+            "Обычный разговор с Дедом Морозом можно вести голосом.",
         )
         return
 
-    state_data = await state.get_data()
-    if "реб" in (state_data.get("mode") or "").lower():
-        await message.answer(
-            "🎙 В детском режиме пока лучше отвечать текстом. "
-            "Голосовые ответы доступны во взрослом режиме.",
-        )
+    if current_state == PostcardForm.photo.state:
+        await message.answer("Открытки сейчас создаются без фотографий. Напиши поздравление текстом или нажми «Придумай сам».")
         return
-    if current_state == Form.letter.state:
-        await message.answer("🎙 Для общей почты пока отправляй письмо текстом — так оно точно не потеряется.")
+    if current_state == PostcardForm.details.state:
+        try:
+            status = await message.answer("🎧 Слушаю поздравление…")
+            transcript, _ = await transcribe_voice_message(message)
+            await status.delete()
+            await state.update_data(postcard_details=transcript[:300])
+            await ask_postcard_style(message, state)
+        except Exception:
+            logging.exception("Could not transcribe postcard voice text")
+            await message.answer("Не получилось разобрать голосовое. Напиши поздравление текстом.")
+        return
+    if current_state == PostcardForm.style.state:
+        await message.answer("Стиль открытки выбирается кнопками выше.")
         return
 
-    if not has_openai():
-        await message.answer("🎙 Голосовой ввод пока не настроен. Пожалуйста, ответь текстом.")
+    if current_state not in {Form.letter.state, Form.dream.state, TalkForm.active.state, None}:
+        await message.answer("Сначала заверши текущий шаг или открой главное меню командой /menu.")
         return
-    status = await message.answer("🎧 <b>Дед Мороз слушает твоё голосовое…</b>", parse_mode="HTML")
+
+    status = await message.answer("🎧 <b>Дед Мороз слушает и разбирает голосовое…</b>", parse_mode="HTML")
     try:
         transcript, used_model = await transcribe_voice_message(message)
         logging.info("Voice input transcribed for user %s using %s", message.from_user.id, used_model)
@@ -2530,56 +2616,29 @@ async def voice_question_answer(message: Message, state: FSMContext):
         except Exception:
             pass
 
-        if current_state == Form.name.state:
-            value = transcript[:50].strip()
-            if not value:
-                await message.answer("Не расслышал имя. Напиши его текстом или отправь ещё раз.")
-                return
-            await state.update_data(name=value)
-            await state.set_state(Form.year)
-            state_data = await state.get_data()
-            await send_personal_voice_greeting(
-                message, value, personalized=(state_data.get("mode") == "Для взрослого")
-            )
-            await message.answer(
-                "📜 <b>ШАГ 3 ИЗ 4</b>\n━━━━━━━━━━━━━━━━━━\n"
-                "<b>Как прошёл твой 2026 год?</b>\n"
-                "Расскажи в двух словах: что было хорошего, смешного или неожиданного?",
-                reply_markup=step_keyboard("back:name"),
-                parse_mode="HTML",
-            )
-        elif current_state == Form.year.state:
-            value = transcript[:400].strip()
-            if not value:
-                await message.answer("Не расслышал ответ. Попробуй ещё раз.")
-                return
-            await state.update_data(year=value)
-            await state.set_state(Form.dream)
-            await message.answer(
-                "✨ <b>ШАГ 4 ИЗ 4</b>\n━━━━━━━━━━━━━━━━━━\n"
-                "<b>О чём ты мечтаешь в 2027 году?</b>\n"
-                "Можешь ответить голосовым сообщением или текстом.",
-                reply_markup=step_keyboard("back:year"),
-                parse_mode="HTML",
-            )
-        elif current_state == Form.letter.state:
-            await process_santa_letter(message, state, transcript[:600])
+        if current_state == Form.letter.state:
+            await process_santa_letter(message, state, transcript[:1600])
+        elif current_state == Form.dream.state:
+            await run_prediction(message, state, transcript[:400], message.from_user.id)
         else:
-            value = transcript[:400].strip()
-            if not value:
-                await message.answer("Не расслышал мечту. Попробуй ещё раз.")
-                return
-            await run_prediction(message, state, value, message.from_user.id)
+            if current_state is None:
+                await state.set_state(TalkForm.active)
+            await process_santa_talk(message, state, transcript, from_voice=True)
     except Exception as exc:
         logging.exception("Voice input failed for user %s", message.from_user.id)
         record_generation_error(message.from_user.id, exc, "voice-transcription")
         try:
             await status.edit_text(
                 "🌨 Не получилось разобрать голосовое сообщение. "
-                "Попробуй ещё раз или отправь ответ текстом."
+                "Попробуй ещё раз или напиши сообщение текстом."
             )
         except Exception:
-            await message.answer("🌨 Не получилось разобрать голосовое сообщение. Попробуй ответить текстом.")
+            await message.answer("🌨 Не получилось разобрать голосовое сообщение. Попробуй написать текстом.")
+
+
+@dp.message(TalkForm.active, F.text)
+async def santa_talk_text(message: Message, state: FSMContext):
+    await process_santa_talk(message, state, message.text or "", from_voice=False)
 
 
 @dp.message(Form.letter, F.text)
