@@ -15,6 +15,7 @@ from urllib.parse import quote
 
 from aiogram import Bot, Dispatcher, F
 from aiogram.filters import Command, CommandStart
+from aiogram.dispatcher.event.bases import SkipHandler
 from aiogram.types import (
     Message,
     CallbackQuery,
@@ -2513,6 +2514,17 @@ async def disable_welcome_video(message: Message):
 @dp.message()
 async def fallback_message(message: Message, state: FSMContext):
     current_state = await state.get_state()
+    if message.web_app_data:
+        raise SkipHandler
+    if current_state and current_state.startswith("ParentContestForm:"):
+        raise SkipHandler
+    extension_commands = {
+        "/conteststats", "/contestdraft", "/opencontest",
+        "/closecontest", "/drawwinner", "/dailytest",
+    }
+    command = (message.text or "").split(maxsplit=1)[0].split("@", 1)[0].lower() if message.text else ""
+    if command in extension_commands:
+        raise SkipHandler
     if current_state == PostcardForm.photo.state:
         await message.answer("Пришли фотографию или нажми «Без фото — нарисуй сам».")
     elif current_state == PostcardForm.details.state:
