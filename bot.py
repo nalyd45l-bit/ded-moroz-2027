@@ -911,7 +911,7 @@ def admin_stats_text():
         "SELECT COUNT(*) AS n FROM generation_errors"
     ).fetchone()["n"]
     voice_total = db.execute(
-        "SELECT COUNT(*) AS n FROM media_events WHERE media_type IN ('voice', 'welcome_voice')"
+        "SELECT COUNT(*) AS n FROM media_events WHERE media_type IN ('voice', 'welcome_voice', 'voice_chat', 'voice_letter')"
     ).fetchone()["n"]
     image_total = db.execute(
         "SELECT COUNT(*) AS n FROM media_events WHERE media_type = 'image'"
@@ -2403,10 +2403,9 @@ async def back_mode(callback: CallbackQuery, state: FSMContext):
 async def back_name(callback: CallbackQuery, state: FSMContext):
     await callback.answer()
     await remove_inline_keyboard(callback)
-    await state.set_state(Form.name)
+    await state.set_state(Form.dream)
     await callback.message.answer(
-        "✨ <b>ШАГ 2 ИЗ 4</b>\nКак зовут получателя предсказания?",
-        reply_markup=step_keyboard("back:mode"),
+        "✨ Напиши тему, желание или вопрос для предсказания. Имя не требуется.",
         parse_mode="HTML",
     )
 
@@ -2415,10 +2414,9 @@ async def back_name(callback: CallbackQuery, state: FSMContext):
 async def back_year(callback: CallbackQuery, state: FSMContext):
     await callback.answer()
     await remove_inline_keyboard(callback)
-    await state.set_state(Form.year)
+    await state.set_state(Form.dream)
     await callback.message.answer(
-        "📜 <b>ШАГ 3 ИЗ 4</b>\nКак прошёл 2026 год? Что было хорошего или смешного?",
-        reply_markup=step_keyboard("back:name"),
+        "✨ Напиши тему, желание или вопрос для предсказания. Никаких анкет и имён.",
         parse_mode="HTML",
     )
 
