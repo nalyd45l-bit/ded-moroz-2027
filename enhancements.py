@@ -540,10 +540,10 @@ async def daily_dispatch_loop(bot, db, admin_ids):
                     if draw_result["status"] == "drawn":
                         winner = draw_result["winner"]
                         admin_text = (
-                            "🏆 <b>АВТОМАТИЧЕСКИЙ РОЗЫГРЫШ ЗАВЕРШЁН</b>\\n\\n"
-                            f"Победитель: @{html.escape(winner['username'] or 'без ника')}\\n"
-                            f"Город: {html.escape(winner['city'])}\\n"
-                            f"Подарок: {html.escape(winner['wish'])}\\n"
+                            "🏆 <b>АВТОМАТИЧЕСКИЙ РОЗЫГРЫШ ЗАВЕРШЁН</b>\n\n"
+                            f"Победитель: @{html.escape(winner['username'] or 'без ника')}\n"
+                            f"Город: {html.escape(winner['city'])}\n"
+                            f"Подарок: {html.escape(winner['wish'])}\n"
                             f"Уведомлено: {draw_result['notified']} • Не доставлено: {draw_result['failed']}"
                         )
                         for admin_id in admin_ids:
