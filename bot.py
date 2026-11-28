@@ -2611,7 +2611,7 @@ async def fallback_message(message: Message, state: FSMContext):
         raise SkipHandler
     extension_commands = {
         "/conteststats", "/contestdraft", "/opencontest",
-        "/closecontest", "/drawwinner", "/dailytest",
+        "/closecontest", "/drawwinner", "/dailytest", "/sheetcheck", "/syncsheet",
     }
     command = (message.text or "").split(maxsplit=1)[0].split("@", 1)[0].lower() if message.text else ""
     if command in extension_commands:
