@@ -235,6 +235,7 @@
     let mediaStream = null;
     let recordedChunks = [];
     let recording = false;
+    let videoObjectUrl = null;
 
     if (tg) {
       tg.ready(); tg.expand();
@@ -276,8 +277,10 @@
     function updateNav(active){
       document.querySelectorAll(".nav-btn").forEach(b=>b.classList.toggle("active",b.dataset.nav===active));
     }
+    function clearVideoObjectUrl(){if(videoObjectUrl){URL.revokeObjectURL(videoObjectUrl);videoObjectUrl=null;}}
+    function base64ToObjectUrl(base64,mime){const binary=atob(base64);const bytes=new Uint8Array(binary.length);for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);return URL.createObjectURL(new Blob([bytes],{type:mime}));}
     function goHome(){
-      stopRecording();
+      stopRecording();clearVideoObjectUrl();
       currentScreen="home";home.style.display="block";screen.style.display="none";
       updateNav("home");if(tg&&tg.BackButton)tg.BackButton.hide();
       window.scrollTo({top:0,behavior:"smooth"});
@@ -291,7 +294,7 @@
     }
     function buttonAction(action){openScreen(action);}
     async function openScreen(action){
-      currentScreen=action;updateNav("");
+      clearVideoObjectUrl();currentScreen=action;updateNav("");
       if(tg&&tg.HapticFeedback)tg.HapticFeedback.impactOccurred("light");
       if(action==="talk"){renderTalk();return;}
       if(action==="predict"){renderPredict();return;}
@@ -425,8 +428,9 @@
       document.getElementById("video-go").addEventListener("click",async()=>{
         const btn=document.getElementById("video-go"),out=document.getElementById("video-result");setBusy(btn,true,"Создаём видео…");
         try{const r=await api("video",{message:document.getElementById("video-text").value});
-          out.innerHTML='<video controls playsinline preload="metadata" src="data:video/mp4;base64,'+r.video+'"></video>'+
-            '<a class="btn secondary full" download="ded-moroz-greeting.mp4" href="data:video/mp4;base64,'+r.video+'">⬇️ Сохранить видео</a>';
+          videoObjectUrl=base64ToObjectUrl(r.video,"video/mp4");
+          out.innerHTML='<video controls playsinline preload="metadata" src="'+videoObjectUrl+'"></video>'+
+            '<a class="btn secondary full" download="ded-moroz-greeting.mp4" href="'+videoObjectUrl+'">⬇️ Сохранить видео</a>';
           showToast(r.message);
         }catch(e){showToast(e.message);}finally{setBusy(btn,false);}
       });
@@ -548,7 +552,7 @@
         '<button class="btn full" id="welcome-go">🎬 Открыть приветственное видео</button><div id="welcome-result" class="media-result"></div></div>');
       document.getElementById("welcome-go").addEventListener("click",async()=>{
         const btn=document.getElementById("welcome-go"),out=document.getElementById("welcome-result");setBusy(btn,true,"Загружаем видео…");
-        try{const r=await api("welcome-video");out.innerHTML='<video controls playsinline preload="metadata" src="data:video/mp4;base64,'+r.video+'"></video>';}
+        try{const r=await api("welcome-video");videoObjectUrl=base64ToObjectUrl(r.video,"video/mp4");out.innerHTML='<video controls playsinline preload="metadata" src="'+videoObjectUrl+'"></video>';}
         catch(e){out.innerHTML='<div class="result">'+esc(e.message)+'</div>';}
         finally{setBusy(btn,false);}
       });
