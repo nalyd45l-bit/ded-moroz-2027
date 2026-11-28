@@ -1231,15 +1231,11 @@ def step_keyboard(back_callback):
 
 
 async def remove_old_keyboard(message: Message):
-    row = db.execute(
-        "SELECT keyboard_cleanup_sent FROM users WHERE user_id = ?",
-        (message.from_user.id,),
-    ).fetchone()
-    if not row or row["keyboard_cleanup_sent"]:
-        return
+    # Telegram keeps custom reply keyboards on the user's device until the bot
+    # explicitly removes them. Always clear stale keyboards on /start or /menu.
     try:
         await message.answer(
-            "✨ Я немного обновил резиденцию — теперь меню стало удобнее.",
+            "✨ Обновляю меню резиденции…",
             reply_markup=ReplyKeyboardRemove(),
         )
         db.execute(
@@ -1393,6 +1389,7 @@ async def send_welcome_video(message: Message):
     video_file_id = get_bot_setting("welcome_video_file_id")
     if not video_file_id:
         return False
+    await remove_old_keyboard(message)
     await message.answer_video(
         video=video_file_id,
         caption=(
@@ -1838,8 +1835,6 @@ async def start(message: Message, state: FSMContext):
         referrer_id,
     )
     await state.clear()
-    # Clear any old persistent keyboard before sending the new compact menu.
-    await remove_old_keyboard(message)
     # The welcome video is sent on every /start, not only on first registration.
     if not await send_welcome_video(message):
         await show_menu(message, state, first_visit=is_new)
