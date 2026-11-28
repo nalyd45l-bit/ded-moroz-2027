@@ -1606,25 +1606,22 @@ async def ask_postcard_style(message: Message, state: FSMContext):
     )
 
 
-@dp.callback_query(F.data == "menu:postcards")
-async def menu_postcards(callback: CallbackQuery, state: FSMContext):
-    await callback.answer()
-    await remove_inline_keyboard(callback)
+async def open_postcard_flow(message: Message, state: FSMContext, user_id: int):
     if not IMAGE_FEATURE_ENABLED:
         await state.clear()
-        await callback.message.answer(
-            "🖼 <b>Мастерская открыток готова, но пока закрыта.</b>\n\n"
-            "Администратор включит генерацию, когда настроит оплату и лимиты. "
-            "Не хочу создавать неожиданные расходы.",
+        await message.answer(
+            "🖼 <b>Мастерская открыток пока закрыта.</b>\n\n"
+            "Для генерации администратору нужно подключить OPENAI_API_KEY и включить "
+            "генерацию командой /imageon. Подписка ChatGPT не заменяет API-ключ.",
             parse_mode="HTML",
             reply_markup=InlineKeyboardMarkup(inline_keyboard=[
                 [InlineKeyboardButton(text="🏠  ГЛАВНОЕ МЕНЮ", callback_data="menu:home")],
             ]),
         )
         return
-    if media_usage_today(callback.from_user.id, "image") >= IMAGE_DAILY_LIMIT:
-        await callback.message.answer(
-            "🎁 На сегодня открытка уже готова. Завтра можно создать новую!",
+    if media_usage_today(user_id, "image") >= IMAGE_DAILY_LIMIT:
+        await message.answer(
+            "🎁 На сегодня открытки закончились. Загляни завтра за новой!",
             reply_markup=InlineKeyboardMarkup(inline_keyboard=[
                 [InlineKeyboardButton(text="🏠  ГЛАВНОЕ МЕНЮ", callback_data="menu:home")],
             ]),
@@ -1632,15 +1629,45 @@ async def menu_postcards(callback: CallbackQuery, state: FSMContext):
         return
     await state.clear()
     await state.set_state(PostcardForm.photo)
-    await callback.message.answer(
+    await message.answer(
         "🖼 <b>Давай сделаем открытку с близкими!</b>\n\n"
-        "Пришли фотографию одного человека или всей семьи — я помещу их в красивую "
-        "новогоднюю сцену и постараюсь сохранить сходство.\n\n"
-        "Если фотографии нет, нажми кнопку ниже — я сам нарисую людей.\n"
-        "Используй только фото, на размещение которых у тебя есть согласие.",
+        "Пришли фотографию одного человека или всей семьи — я создам праздничную сцену. "
+        "Если фотографии нет, нажми кнопку ниже — нарисую сказочных персонажей.\n\n"
+        "Используй только изображения, на использование которых у тебя есть согласие.",
         parse_mode="HTML",
         reply_markup=postcard_start_keyboard(),
     )
+
+
+@dp.callback_query(F.data == "menu:postcards")
+async def menu_postcards(callback: CallbackQuery, state: FSMContext):
+    await callback.answer()
+    await remove_inline_keyboard(callback)
+    user_id = callback.from_user.id
+    if get_bot_setting(f"postcard_adult_confirmed:{user_id}") != "1":
+        await state.clear()
+        await callback.message.answer(
+            "🔒 <b>Перед созданием открытки</b>\n\n"
+            "Подтверди, что ты совершеннолетний и имеешь согласие людей на фотографии, "
+            "включая согласие родителя или опекуна, если на фото ребёнок. "
+            "Загруженное фото будет передано AI-провайдеру для создания открытки.\n\n"
+            "Если ты ребёнок, попроси взрослого создать открытку вместе с тобой.",
+            parse_mode="HTML",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+                [InlineKeyboardButton(text="✅  ПОДТВЕРЖДАЮ И ПРОДОЛЖАЮ", callback_data="postcard:adult_confirm")],
+                [InlineKeyboardButton(text="✖  ОТМЕНА", callback_data="postcard:cancel")],
+            ]),
+        )
+        return
+    await open_postcard_flow(callback.message, state, user_id)
+
+
+@dp.callback_query(F.data == "postcard:adult_confirm")
+async def postcard_adult_confirm(callback: CallbackQuery, state: FSMContext):
+    await callback.answer("Подтверждение сохранено")
+    set_bot_setting(f"postcard_adult_confirmed:{callback.from_user.id}", "1")
+    await remove_inline_keyboard(callback)
+    await open_postcard_flow(callback.message, state, callback.from_user.id)
 
 
 @dp.callback_query(F.data == "postcard:without_photo")
