@@ -703,6 +703,7 @@ async def send_personal_voice_greeting(message, first_name, personalized=True):
 def admin_keyboard():
     return InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="📊  ОБЩАЯ СТАТИСТИКА", callback_data="admin:stats")],
+        [InlineKeyboardButton(text="🎁  ПОЧТА РОДИТЕЛЕЙ / РОЗЫГРЫШ", callback_data="admin:contest")],
         [InlineKeyboardButton(text="🏆  ТОП ПРИГЛАШЕНИЙ", callback_data="admin:top")],
         [InlineKeyboardButton(text="🤖  AI И ОШИБКИ", callback_data="admin:models")],
         [InlineKeyboardButton(text="👥  ПОЛЬЗОВАТЕЛИ", callback_data="admin:users:0")],
@@ -1883,6 +1884,26 @@ async def admin_callbacks(callback: CallbackQuery, state: FSMContext):
             caption=f"📥 Экспорт завершён. Пользователей: {len(rows)}.",
         )
         return
+    elif action == "contest":
+        total = db.execute("SELECT COUNT(*) AS n FROM parent_entries").fetchone()["n"]
+        synced = db.execute("SELECT COUNT(*) AS n FROM parent_entries WHERE sheet_synced=1").fetchone()["n"]
+        eligible = db.execute("SELECT COUNT(*) AS n FROM parent_entries WHERE status='eligible'").fetchone()["n"]
+        winner = db.execute("SELECT * FROM contest_draws ORDER BY id DESC LIMIT 1").fetchone()
+        text = (
+            "🎁 <b>ПОЧТА РОДИТЕЛЕЙ / РОЗЫГРЫШ</b>\n━━━━━━━━━━━━━━━━━━\n\n"
+            f"Заявок: <b>{total}</b>\n"
+            f"В Google Sheets: <b>{synced}</b>\n"
+            f"Ожидают синхронизации: <b>{total-synced}</b>\n"
+            f"Допущено к розыгрышу: <b>{eligible}</b>\n"
+            f"Победитель уже выбран: <b>{'да' if winner else 'нет'}</b>\n\n"
+            "Команды:\n"
+            "<code>/contestdraft</code> — черновик правил\n"
+            "<code>/opencontest</code> — открыть приём\n"
+            "<code>/closecontest</code> — закрыть приём\n"
+            "<code>/conteststats</code> — подробная статистика\n"
+            "<code>/drawwinner</code> — выбрать победителя в установленную дату"
+        )
+        keyboard = admin_back_keyboard()
     elif action == "settings":
         text = admin_settings_text()
         keyboard = admin_back_keyboard()
