@@ -760,6 +760,7 @@ async def send_character_voice(
     voice_name=None,
     filename="ded-moroz-reply.mp3",
     show_caption=True,
+    reply_markup=None,
 ):
     """Send every generated answer as a Telegram voice note when audio is configured."""
     if not has_openai():
@@ -786,9 +787,10 @@ async def send_character_voice(
             await message.answer_voice(
                 voice_file,
                 caption=caption or f"{details['label']}. Голос создан с помощью ИИ.",
+                reply_markup=reply_markup,
             )
         else:
-            await message.answer_voice(voice_file)
+            await message.answer_voice(voice_file, reply_markup=reply_markup)
         record_media_generation(user_id, "voice_reply", TTS_MODEL)
         return True
     except Exception as exc:
@@ -1692,15 +1694,6 @@ async def begin_santa_talk(message: Message, state: FSMContext):
         )
         return
     await state.set_state(TalkForm.active)
-    await message.answer(
-        "🎙 <b>РАЗГОВОР С ДЕДОМ МОРОЗОМ</b>\n\n"
-        "Можешь отправить голосовое сообщение или написать вопрос. "
-        "<b>Дед Мороз будет отвечать только голосовыми сообщениями — без текстовых ответов.</b>\n\n"
-        "Говори о чём угодно: попроси сказку, задай вопрос или просто поболтай. "
-        "Имя и анкета не нужны.",
-        parse_mode="HTML",
-        reply_markup=talk_keyboard(),
-    )
     greeting_sent = await send_character_voice(
         message,
         "Хо-хо-хо! Здравствуй! Я Дед Мороз. Я внимательно тебя слушаю. "
@@ -1709,6 +1702,7 @@ async def begin_santa_talk(message: Message, state: FSMContext):
         user_id=message.from_user.id,
         filename="ded-moroz-talk-greeting.mp3",
         show_caption=False,
+        reply_markup=talk_keyboard(),
     )
     if not greeting_sent:
         await state.clear()
@@ -1758,10 +1752,16 @@ async def process_santa_talk(message: Message, state: FSMContext, user_text: str
         await message.answer("🎅 Не расслышал сообщение. Попробуй отправить голосовое ещё раз.")
         return
     if talk_count_today(user_id) >= TALK_DAILY_LIMIT:
-        await message.answer(
+        sent = await send_character_voice(
+            message,
             "❄️ На сегодня разговоров уже достаточно. Давай продолжим завтра!",
+            user_id=user_id,
+            filename="ded-moroz-talk-limit.mp3",
+            show_caption=False,
             reply_markup=talk_keyboard(),
         )
+        if not sent:
+            await message.answer("Голосовой лимит на сегодня исчерпан. Давай продолжим завтра.")
         return
     if user_id in active_users:
         return
@@ -2021,10 +2021,20 @@ async def talk_reset(callback: CallbackQuery, state: FSMContext):
     await callback.answer("История очищена")
     clear_talk_history(callback.from_user.id)
     await state.set_state(TalkForm.active)
-    await callback.message.answer(
-        "🧹 Всё чисто! Давай начнём заново. Можешь говорить или писать — Дед Мороз ответит голосом.",
+    sent = await send_character_voice(
+        callback.message,
+        "Хо-хо-хо! Всё чисто! Давай начнём новую беседу. "
+        "Можешь отправить голосовое сообщение или написать вопрос — я отвечу голосом.",
+        user_id=callback.from_user.id,
+        filename="ded-moroz-talk-reset.mp3",
+        show_caption=False,
         reply_markup=talk_keyboard(),
     )
+    if not sent:
+        await callback.message.answer(
+            "🌨 Не удалось подключить голос Деда Мороза. Попробуй позже.",
+            reply_markup=talk_keyboard(),
+        )
 
 
 @dp.callback_query(F.data == "talk:stop")
