@@ -12,7 +12,8 @@ from google.genai import types
 
 BOT_TOKEN = os.getenv('BOT_TOKEN', '')
 GEMINI_API_KEY = os.getenv('GEMINI_API_KEY', '')
-MODEL = os.getenv('GEMINI_MODEL', 'gemini-3.8-flash')
+# Pin a currently supported Gemini Developer API model; ignore stale Railway overrides.
+MODEL = 'gemini-3.8-flash'
 dp = Dispatcher()
 client = None
 used = set()
