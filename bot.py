@@ -2,10 +2,10 @@
 import os
 import html
 import json
+import csv
 import base64
 import io
 import random
-import wave
 import asyncio
 import logging
 import sqlite3
@@ -36,10 +36,10 @@ GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
 # Gemini Developer API model IDs listed in Google's current model catalog.
 MODEL_CANDIDATES = [
     "gemini-3.8-flash",
-    "gemini-3.7-flash",
     "gemini-3.6-flash",
-    "gemini-3.5-flash",
     "gemini-3.5-flash-lite",
+    "gemini-3.1-flash-lite",
+    "gemini-2.5-flash-lite",
 ]
 MODEL_TIMEOUT_SECONDS = 20
 USER_COOLDOWN_SECONDS = 12
@@ -47,6 +47,8 @@ DAILY_FREE_LIMIT = 5
 TTS_MODEL = os.getenv("TTS_MODEL", "gemini-3.8-flash-lite-tts")
 TTS_VOICE = os.getenv("TTS_VOICE", "Charon")
 IMAGE_MODEL = os.getenv("IMAGE_MODEL", "gemini-nano-banana-2.1")
+# Gemini Developer API image generation has no free tier. Keep it off by default.
+IMAGE_FEATURE_ENABLED = os.getenv("ENABLE_IMAGE_GENERATION", "false").strip().lower() in {"1", "true", "yes", "on"}
 VOICE_DAILY_LIMIT = 1
 IMAGE_DAILY_LIMIT = 1
 try:
@@ -54,11 +56,13 @@ try:
 except ValueError:
     IMAGE_OFFER_CHANCE = 0.25
 
-ADMIN_IDS = {
-    int(value.strip())
-    for value in os.getenv("ADMIN_IDS", "").split(",")
-    if value.strip().isdigit()
-}
+def load_admin_ids():
+    raw = os.getenv("ADMIN_IDS", "") or os.getenv("ADMIN_ID", "") or os.getenv("OWNER_ID", "")
+    values = raw.replace(";", ",").replace(" ", ",").split(",")
+    return {int(value.strip()) for value in values if value.strip().isdigit()}
+
+
+ADMIN_IDS = load_admin_ids()
 BROADCAST_DELAY_SECONDS = 0.05
 
 DATA_DIR = Path(os.getenv("DATA_DIR", "."))
@@ -150,6 +154,19 @@ def init_db():
             first_name TEXT NOT NULL DEFAULT '',
             mode TEXT NOT NULL DEFAULT '',
             prediction TEXT NOT NULL,
+            created_at INTEGER NOT NULL
+        )
+    """)
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS prediction_history (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            first_name TEXT NOT NULL DEFAULT '',
+            mode TEXT NOT NULL DEFAULT '',
+            year_note TEXT NOT NULL DEFAULT '',
+            dream TEXT NOT NULL DEFAULT '',
+            prediction TEXT NOT NULL,
+            model TEXT NOT NULL DEFAULT '',
             created_at INTEGER NOT NULL
         )
     """)
@@ -295,7 +312,8 @@ def record_media_generation(user_id, media_type, model):
     db.commit()
 
 
-def save_last_prediction(user_id, first_name, mode, prediction):
+def save_last_prediction(user_id, first_name, mode, prediction, year_note="", dream="", model=""):
+    now = int(time.time())
     db.execute(
         """INSERT INTO last_predictions (user_id, first_name, mode, prediction, created_at)
            VALUES (?, ?, ?, ?, ?)
@@ -304,9 +322,53 @@ def save_last_prediction(user_id, first_name, mode, prediction):
              mode = excluded.mode,
              prediction = excluded.prediction,
              created_at = excluded.created_at""",
-        (user_id, first_name[:80], mode[:40], prediction[:3500], int(time.time())),
+        (user_id, first_name[:80], mode[:40], prediction[:3500], now),
+    )
+    db.execute(
+        """INSERT INTO prediction_history
+           (user_id, first_name, mode, year_note, dream, prediction, model, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+        (user_id, first_name[:80], mode[:40], year_note[:400], dream[:400],
+         prediction[:3500], model[:100], now),
     )
     db.commit()
+
+
+def get_prediction_history(user_id, limit=5):
+    return db.execute(
+        """SELECT first_name, mode, year_note, dream, prediction, model, created_at
+           FROM prediction_history WHERE user_id = ?
+           ORDER BY created_at DESC LIMIT ?""",
+        (user_id, limit),
+    ).fetchall()
+
+
+def history_text(user_id):
+    rows = get_prediction_history(user_id, 5)
+    if not rows:
+        return "📚 <b>ТВОЯ ВОЛШЕБНАЯ ИСТОРИЯ</b>\n\nПока здесь пусто. Создай первое предсказание — и оно появится здесь! 🎁"
+    lines = ["📚 <b>ТВОЯ ВОЛШЕБНАЯ ИСТОРИЯ</b>", "━━━━━━━━━━━━━━━━━━"]
+    for index, row in enumerate(rows, start=1):
+        date_label = datetime.fromtimestamp(row["created_at"], timezone.utc).strftime("%d.%m.%Y")
+        excerpt = html.escape(row["prediction"][:260])
+        if len(row["prediction"]) > 260:
+            excerpt += "…"
+        lines.append(f"\n<b>{index}. {date_label} • {html.escape(row['mode'] or 'Предсказание')}</b>\n{excerpt}")
+    return "\n".join(lines)
+
+
+def personal_stats_text(user_id):
+    total = db.execute(
+        "SELECT COUNT(*) AS n FROM prediction_history WHERE user_id = ?", (user_id,)
+    ).fetchone()["n"]
+    return (
+        "👤 <b>ТВОЙ НОВОГОДНИЙ ПРОФИЛЬ</b>\n━━━━━━━━━━━━━━━━━━\n\n"
+        f"🎁 Всего предсказаний: <b>{total}</b>\n"
+        f"✨ Сегодня использовано: <b>{usage_today(user_id)} из {DAILY_FREE_LIMIT}</b>\n"
+        f"👥 Приглашено друзей: <b>{referral_count(user_id)}</b>\n"
+        f"🎙 Голосовых предсказаний сегодня: <b>{media_usage_today(user_id, 'voice')} из {VOICE_DAILY_LIMIT}</b>\n\n"
+        "Все функции для пользователей бесплатные. 🎄"
+    )
 
 
 def get_last_prediction(user_id):
@@ -316,50 +378,54 @@ def get_last_prediction(user_id):
     ).fetchone()
 
 
-def _wav_to_mp3(wav_bytes):
-    with wave.open(io.BytesIO(wav_bytes), "rb") as audio:
-        if audio.getsampwidth() != 2:
-            raise ValueError("TTS WAV must contain 16-bit PCM audio")
-        pcm = audio.readframes(audio.getnframes())
-        encoder = lameenc.Encoder()
-        encoder.set_bit_rate(96)
-        encoder.set_in_sample_rate(audio.getframerate())
-        encoder.set_channels(audio.getnchannels())
-        encoder.set_quality(5)
-        return encoder.encode(pcm) + encoder.flush()
-
-
-def _generate_tts_wav_sync(text, style):
-    interaction = client.interactions.create(
+def _generate_tts_mp3_sync(text, style):
+    response = client.models.generate_content(
         model=TTS_MODEL,
-        input=[{
-            "type": "user_input",
-            "content": [{
-                "type": "text",
-                "text": text[:1800],
-                "annotations": [{
-                    "type": "speech_metadata",
-                    "style": style,
-                }],
-            }],
-        }],
-        response_format={"type": "audio"},
-        generation_config={
-            "speech_config": [{"voice": TTS_VOICE}],
-        },
+        contents=f"Read aloud in this style: {style}. Speak Russian clearly.\\n\\n{text[:1800]}",
+        config=types.GenerateContentConfig(
+            response_modalities=["AUDIO"],
+            speech_config=types.SpeechConfig(
+                voice_config=types.VoiceConfig(
+                    prebuilt_voice_config=types.PrebuiltVoiceConfig(voice_name=TTS_VOICE)
+                )
+            ),
+        ),
     )
-    audio = getattr(interaction, "output_audio", None)
-    if not audio or not getattr(audio, "data", None):
-        raise RuntimeError("Gemini TTS returned no audio")
-    return base64.b64decode(audio.data)
+    audio_bytes = None
+    mime_type = "audio/L16;rate=24000"
+    for candidate in getattr(response, "candidates", []) or []:
+        candidate_content = getattr(candidate, "content", None)
+        for part in getattr(candidate_content, "parts", []) or []:
+            inline_data = getattr(part, "inline_data", None)
+            if inline_data and getattr(inline_data, "data", None):
+                audio_bytes = bytes(inline_data.data)
+                mime_type = getattr(inline_data, "mime_type", None) or mime_type
+                break
+        if audio_bytes:
+            break
+    if not audio_bytes:
+        raise RuntimeError("Gemini TTS returned no audio data")
+    sample_rate = 24000
+    for parameter in mime_type.split(";"):
+        parameter = parameter.strip()
+        if parameter.lower().startswith("rate="):
+            try:
+                sample_rate = int(parameter.split("=", 1)[1])
+            except (TypeError, ValueError):
+                pass
+    encoder = lameenc.Encoder()
+    encoder.set_bit_rate(96)
+    encoder.set_in_sample_rate(sample_rate)
+    encoder.set_channels(1)
+    encoder.set_quality(5)
+    return encoder.encode(audio_bytes) + encoder.flush()
 
 
 async def generate_voice_mp3(text, style):
-    wav_bytes = await asyncio.wait_for(
-        asyncio.to_thread(_generate_tts_wav_sync, text, style),
-        timeout=50,
+    return await asyncio.wait_for(
+        asyncio.to_thread(_generate_tts_mp3_sync, text, style),
+        timeout=55,
     )
-    return await asyncio.to_thread(_wav_to_mp3, wav_bytes)
 
 
 def _generate_image_sync(prompt):
@@ -435,7 +501,10 @@ def admin_keyboard():
         [InlineKeyboardButton(text="📊  ОБЩАЯ СТАТИСТИКА", callback_data="admin:stats")],
         [InlineKeyboardButton(text="🏆  ТОП ПРИГЛАШЕНИЙ", callback_data="admin:top")],
         [InlineKeyboardButton(text="🤖  GEMINI И ОШИБКИ", callback_data="admin:models")],
+        [InlineKeyboardButton(text="👥  ПОЛЬЗОВАТЕЛИ", callback_data="admin:users:0")],
+        [InlineKeyboardButton(text="📥  ЭКСПОРТ CSV", callback_data="admin:export")],
         [InlineKeyboardButton(text="📣  РАССЫЛКА", callback_data="admin:broadcast")],
+        [InlineKeyboardButton(text="⚙️  НАСТРОЙКИ И ЛИМИТЫ", callback_data="admin:settings")],
         [InlineKeyboardButton(text="🔄  ОБНОВИТЬ ПАНЕЛЬ", callback_data="admin:home")],
     ])
 
@@ -445,6 +514,60 @@ def admin_back_keyboard():
         [InlineKeyboardButton(text="⬅️  В АДМИН-ПАНЕЛЬ", callback_data="admin:home")],
         [InlineKeyboardButton(text="🏠  ПОЛЬЗОВАТЕЛЬСКОЕ МЕНЮ", callback_data="menu:home")],
     ])
+
+
+def admin_settings_text():
+    image_status = "ВКЛЮЧЕНА (может тарифицироваться Google)" if IMAGE_FEATURE_ENABLED else "ВЫКЛЮЧЕНА (без платной генерации)"
+    return (
+        "⚙️ <b>НАСТРОЙКИ БОТА</b>\n━━━━━━━━━━━━━━━━━━\n\n"
+        f"🎁 Бесплатных предсказаний в сутки: <b>{DAILY_FREE_LIMIT}</b>\n"
+        f"🎙 Голосовых предсказаний в сутки: <b>{VOICE_DAILY_LIMIT}</b>\n"
+        f"🖼 Генерация AI-картинок: <b>{image_status}</b>\n"
+        f"🎲 Вероятность предложения открытки: <b>{int(IMAGE_OFFER_CHANCE * 100)}%</b>\n"
+        f"🤖 Основная текстовая модель: <code>{html.escape(MODEL_CANDIDATES[0])}</code>\n"
+        f"🎙 Модель голоса: <code>{html.escape(TTS_MODEL)}</code>\n\n"
+        "Лимиты защищают бесплатную квоту и не дают боту расходовать ресурсы бесконтрольно."
+    )
+
+
+def admin_users_text(page=0):
+    page = max(0, page)
+    page_size = 8
+    total = db.execute("SELECT COUNT(*) AS n FROM users").fetchone()["n"]
+    rows = db.execute(
+        """SELECT u.user_id, u.first_name, u.created_at,
+                  COUNT(h.id) AS predictions,
+                  (SELECT COUNT(*) FROM users r WHERE r.referred_by = u.user_id) AS referrals
+           FROM users u
+           LEFT JOIN prediction_history h ON h.user_id = u.user_id
+           GROUP BY u.user_id, u.first_name, u.created_at
+           ORDER BY u.created_at DESC
+           LIMIT ? OFFSET ?""",
+        (page_size, page * page_size),
+    ).fetchall()
+    body = "\n".join(
+        f"• <b>{html.escape(row['first_name'] or 'Без имени')}</b> <code>{row['user_id']}</code>\n"
+        f"  🎁 {row['predictions']} предсказаний • 👥 {row['referrals']} приглашений"
+        for row in rows
+    ) or "Пользователей пока нет."
+    return (
+        "👥 <b>ПОЛЬЗОВАТЕЛИ БОТА</b>\n━━━━━━━━━━━━━━━━━━\n"
+        f"Всего: <b>{total}</b> • Страница <b>{page + 1}/{max(1, (total + page_size - 1) // page_size)}</b>\n\n"
+        + body
+    ), total, page_size
+
+
+def admin_users_keyboard(page, total, page_size=8):
+    rows = []
+    nav = []
+    if page > 0:
+        nav.append(InlineKeyboardButton(text="⬅️ НАЗАД", callback_data=f"admin:users:{page - 1}"))
+    if (page + 1) * page_size < total:
+        nav.append(InlineKeyboardButton(text="ВПЕРЁД ➡️", callback_data=f"admin:users:{page + 1}"))
+    if nav:
+        rows.append(nav)
+    rows.append([InlineKeyboardButton(text="⬅️ В АДМИН-ПАНЕЛЬ", callback_data="admin:home")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
 def admin_stats_text():
@@ -589,6 +712,8 @@ def menu_keyboard(user_id=None):
     # One large, separate inline button per row for a clean Telegram layout.
     rows = [
         [InlineKeyboardButton(text="🎁  СОЗДАТЬ ПРЕДСКАЗАНИЕ", callback_data="menu:predict")],
+        [InlineKeyboardButton(text="📚  МОЯ ИСТОРИЯ", callback_data="menu:history")],
+        [InlineKeyboardButton(text="👤  МОЙ ПРОФИЛЬ", callback_data="menu:profile")],
         [InlineKeyboardButton(text="👥  ПРИГЛАСИТЬ ДРУЗЕЙ", callback_data="menu:invite")],
         [InlineKeyboardButton(text="📖  КАК ЭТО РАБОТАЕТ", callback_data="menu:help")],
     ]
@@ -737,6 +862,8 @@ async def show_help(message: Message, state: FSMContext):
         "<b>4.</b> Поделись мечтой на 2027 год.\n\n"
         "🎅 Дед Мороз создаст персональное шуточное предсказание.\n\n"
         f"🎁 Бесплатно можно получить до {DAILY_FREE_LIMIT} предсказаний в сутки.\n"
+        "🎙 Голосовое приветствие и голосовое предсказание доступны без оплаты в пределах лимита.\n"
+        "🖼 AI-генерация картинок отключена в бесплатном режиме, чтобы не было неожиданных расходов.\n"
         "🧸 Если выбираешь детский режим, анкету заполняет взрослый.\n"
         "🔒 Не отправляй пароли, адреса и другие личные данные.\n\n"
         "<i>Предсказания созданы для развлечения и не являются обещанием будущего.</i>",
@@ -881,6 +1008,30 @@ async def help_command(message: Message, state: FSMContext):
     await show_help(message, state)
 
 
+@dp.message(Command("history"))
+async def history_command(message: Message):
+    await message.answer(
+        history_text(message.from_user.id),
+        parse_mode="HTML",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="🎁  НОВОЕ ПРЕДСКАЗАНИЕ", callback_data="menu:predict")],
+            [InlineKeyboardButton(text="🏠  ГЛАВНОЕ МЕНЮ", callback_data="menu:home")],
+        ]),
+    )
+
+
+@dp.message(Command("mystats"))
+async def mystats_command(message: Message):
+    await message.answer(
+        personal_stats_text(message.from_user.id),
+        parse_mode="HTML",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="📚  МОЯ ИСТОРИЯ", callback_data="menu:history")],
+            [InlineKeyboardButton(text="🏠  ГЛАВНОЕ МЕНЮ", callback_data="menu:home")],
+        ]),
+    )
+
+
 @dp.message(Command("cancel"))
 async def cancel_command(message: Message, state: FSMContext):
     await show_menu(message, state)
@@ -907,6 +1058,35 @@ async def menu_help(callback: CallbackQuery, state: FSMContext):
     await show_help(callback.message, state)
 
 
+@dp.callback_query(F.data == "menu:history")
+async def menu_history(callback: CallbackQuery):
+    await callback.answer()
+    await remove_inline_keyboard(callback)
+    await callback.message.answer(
+        history_text(callback.from_user.id),
+        parse_mode="HTML",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="🎁  НОВОЕ ПРЕДСКАЗАНИЕ", callback_data="menu:predict")],
+            [InlineKeyboardButton(text="🏠  ГЛАВНОЕ МЕНЮ", callback_data="menu:home")],
+        ]),
+    )
+
+
+@dp.callback_query(F.data == "menu:profile")
+async def menu_profile(callback: CallbackQuery):
+    await callback.answer()
+    await remove_inline_keyboard(callback)
+    await callback.message.answer(
+        personal_stats_text(callback.from_user.id),
+        parse_mode="HTML",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="📚  МОЯ ИСТОРИЯ", callback_data="menu:history")],
+            [InlineKeyboardButton(text="👥  ПРИГЛАСИТЬ ДРУЗЕЙ", callback_data="menu:invite")],
+            [InlineKeyboardButton(text="🏠  ГЛАВНОЕ МЕНЮ", callback_data="menu:home")],
+        ]),
+    )
+
+
 @dp.callback_query(F.data == "menu:invite")
 async def menu_invite(callback: CallbackQuery, state: FSMContext):
     await callback.answer()
@@ -925,9 +1105,11 @@ async def callback_cancel(callback: CallbackQuery, state: FSMContext):
 
 @dp.message(Command("myid"))
 async def my_id(message: Message):
+    status = "✅ ID уже распознан как администратор." if is_admin(message.from_user.id) else "⛔ Этот ID пока не добавлен в список администраторов."
     await message.answer(
-        f"🆔 Твой Telegram ID: <code>{message.from_user.id}</code>\n"
-        "Добавь этот номер в Railway → Variables → ADMIN_IDS.",
+        f"🆔 Твой Telegram ID: <code>{message.from_user.id}</code>\n{status}\n\n"
+        "В Railway → Variables создай переменную с именем <code>ADMIN_IDS</code>, "
+        "а в Value вставь только этот числовой ID. Затем дождись нового Deploy.",
         parse_mode="HTML",
     )
 
@@ -935,7 +1117,13 @@ async def my_id(message: Message):
 @dp.message(Command("admin"))
 async def admin_command(message: Message, state: FSMContext):
     if not is_admin(message.from_user.id):
-        await message.answer("⛔ Эта команда доступна только администраторам.")
+        await message.answer(
+            "⛔ <b>Доступ запрещён.</b>\n\n"
+            f"Твой ID: <code>{message.from_user.id}</code>\n"
+            "Добавь именно этот номер в Railway → Variables → <code>ADMIN_IDS</code>. "
+            "Имя переменной должно быть только ADMIN_IDS. После сохранения дождись Deploy.",
+            parse_mode="HTML",
+        )
         return
     await state.clear()
     await message.answer(
@@ -967,13 +1155,44 @@ async def admin_callbacks(callback: CallbackQuery, state: FSMContext):
     elif action == "models":
         text = admin_models_text()
         keyboard = admin_back_keyboard()
+    elif action.startswith("users"):
+        try:
+            page = int(action.split(":", 1)[1]) if ":" in action else 0
+        except ValueError:
+            page = 0
+        text, total, page_size = admin_users_text(page)
+        keyboard = admin_users_keyboard(max(0, page), total, page_size)
+    elif action == "export":
+        output = io.StringIO()
+        writer = csv.writer(output)
+        writer.writerow(["telegram_id", "first_name", "created_at_utc", "referred_by", "referrals", "predictions"])
+        rows = db.execute(
+            """SELECT u.user_id, u.first_name, u.created_at, u.referred_by,
+                      (SELECT COUNT(*) FROM users r WHERE r.referred_by = u.user_id) AS referrals,
+                      (SELECT COUNT(*) FROM prediction_history h WHERE h.user_id = u.user_id) AS predictions
+               FROM users u ORDER BY u.created_at DESC"""
+        ).fetchall()
+        for row in rows:
+            writer.writerow([
+                row["user_id"], row["first_name"],
+                datetime.fromtimestamp(row["created_at"], timezone.utc).isoformat(),
+                row["referred_by"], row["referrals"], row["predictions"],
+            ])
+        await callback.message.answer_document(
+            BufferedInputFile(output.getvalue().encode("utf-8-sig"), filename="ded-moroz-users.csv"),
+            caption=f"📥 Экспорт завершён. Пользователей: {len(rows)}.",
+        )
+        return
+    elif action == "settings":
+        text = admin_settings_text()
+        keyboard = admin_back_keyboard()
     elif action == "broadcast":
         await state.set_state(AdminForm.broadcast_text)
         await callback.message.answer(
             "📣 <b>РАССЫЛКА ПОЛЬЗОВАТЕЛЯМ</b>\n\n"
-            "Отправь одним сообщением текст объявления. Оно будет показано "
-            "всем пользователям, которые запускали бота.\n\n"
-            "Пока ничего не отправлено. Перед рассылкой будет подтверждение.",
+            "Отправь одно сообщение: текст, фото, видео, документ, аудио или голосовое. "
+            "Бот скопирует его всем пользователям.\n\n"
+            "Перед отправкой будет предпросмотр и подтверждение.",
             parse_mode="HTML",
             reply_markup=InlineKeyboardMarkup(inline_keyboard=[
                 [InlineKeyboardButton(text="✖  ОТМЕНИТЬ", callback_data="admin:broadcast_cancel")]
@@ -989,10 +1208,11 @@ async def admin_callbacks(callback: CallbackQuery, state: FSMContext):
             await callback.message.answer("Черновик рассылки не найден.")
             return
         data = await state.get_data()
-        broadcast_text = data.get("broadcast_text", "")
-        if not broadcast_text:
+        broadcast_chat_id = data.get("broadcast_chat_id")
+        broadcast_message_id = data.get("broadcast_message_id")
+        if not broadcast_chat_id or not broadcast_message_id:
             await state.clear()
-            await callback.message.answer("Текст рассылки пустой.")
+            await callback.message.answer("Сообщение для рассылки не найдено.")
             return
 
         recipients = db.execute("SELECT user_id FROM users").fetchall()
@@ -1004,10 +1224,10 @@ async def admin_callbacks(callback: CallbackQuery, state: FSMContext):
         )
         for row in recipients:
             try:
-                await callback.bot.send_message(
+                await callback.bot.copy_message(
                     chat_id=row["user_id"],
-                    text=broadcast_text[:4000],
-                    disable_web_page_preview=True,
+                    from_chat_id=broadcast_chat_id,
+                    message_id=broadcast_message_id,
                 )
                 sent += 1
             except Exception as exc:
@@ -1030,21 +1250,21 @@ async def admin_callbacks(callback: CallbackQuery, state: FSMContext):
     await callback.message.edit_text(text, reply_markup=keyboard, parse_mode="HTML")
 
 
-@dp.message(AdminForm.broadcast_text, F.text)
+@dp.message(AdminForm.broadcast_text)
 async def admin_broadcast_draft(message: Message, state: FSMContext):
     if not is_admin(message.from_user.id):
         await state.clear()
         return
-    text = message.text.strip()
-    if not text:
-        await message.answer("Текст пустой. Отправь текст объявления.")
-        return
-    await state.update_data(broadcast_text=text[:4000])
+    preview = message.text or message.caption or f"Тип сообщения: {message.content_type}"
+    await state.update_data(
+        broadcast_chat_id=message.chat.id,
+        broadcast_message_id=message.message_id,
+        broadcast_preview=preview[:1200],
+    )
     await state.set_state(AdminForm.broadcast_confirm)
     await message.answer(
-        "👀 <b>ПРЕДПРОСМОТР РАССЫЛКИ</b>\n"
-        "━━━━━━━━━━━━━━━━━━\n\n"
-        + html.escape(text[:4000])
+        "👀 <b>ПРЕДПРОСМОТР РАССЫЛКИ</b>\n━━━━━━━━━━━━━━━━━━\n\n"
+        + html.escape(preview[:1200])
         + "\n\nОтправить это сообщение всем пользователям?",
         parse_mode="HTML",
         reply_markup=InlineKeyboardMarkup(inline_keyboard=[
@@ -1193,9 +1413,13 @@ async def run_prediction(message: Message, state: FSMContext, dream_text: str, u
             data.get("name", ""),
             data.get("mode", ""),
             result,
+            year_note=data.get("year", ""),
+            dream=dream_text,
+            model=model,
         )
         offer_image = (
-            media_usage_today(user_id, "image") < IMAGE_DAILY_LIMIT
+            IMAGE_FEATURE_ENABLED
+            and media_usage_today(user_id, "image") < IMAGE_DAILY_LIMIT
             and random.random() < IMAGE_OFFER_CHANCE
         )
         await state.clear()
@@ -1309,6 +1533,12 @@ async def make_prediction_voice(callback: CallbackQuery):
 @dp.callback_query(F.data == "media:image")
 async def make_prediction_image(callback: CallbackQuery):
     user_id = callback.from_user.id
+    if not IMAGE_FEATURE_ENABLED:
+        await callback.answer(
+            "🖼 Генерация AI-картинок отключена, чтобы бот оставался бесплатным. Текст и голос доступны без оплаты.",
+            show_alert=True,
+        )
+        return
     if media_usage_today(user_id, "image") >= IMAGE_DAILY_LIMIT:
         await callback.answer("🖼 На сегодня лимит открыток исчерпан. Загляни завтра!", show_alert=True)
         return
@@ -1395,6 +1625,9 @@ async def main():
         me = await bot.get_me()
         bot_username = me.username or ""
         logging.info("Starting Ded Moroz bot @%s", bot_username)
+        logging.info("Admin IDs configured: %s", len(ADMIN_IDS))
+        if not ADMIN_IDS:
+            logging.warning("No admin IDs configured. Set Railway variable ADMIN_IDS to your personal Telegram ID.")
         await dp.start_polling(bot)
 
 
