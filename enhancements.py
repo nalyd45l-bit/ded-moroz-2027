@@ -1038,3 +1038,19 @@ async def _send_generated_fun(message, kind, first_name=""):
         title + "\n\n" + html.escape(answer) + "\n\n<i>Твой Дед Мороз 🎅</i>",
         parse_mode="HTML",
     )
+    if generate_voice_mp3 and has_openai():
+        try:
+            audio = await generate_voice_mp3(
+                answer[:1400],
+                voice="cedar",
+                instructions=(
+                    "Speak Russian as a warm, deep, friendly Santa storyteller. "
+                    "Read this short fairytale or joke naturally, with clear diction and gentle emotion."
+                ),
+            )
+            await message.answer_voice(
+                BufferedInputFile(audio, filename=f"ded-moroz-{kind}.mp3"),
+                caption="🎙 Голосовое послание Деда Мороза. Голос создан с помощью ИИ.",
+            )
+        except Exception as exc:
+            logging.warning("Could not voice a %s for the user: %s", kind, str(exc)[:200])
