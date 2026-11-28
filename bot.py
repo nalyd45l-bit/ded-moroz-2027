@@ -15,6 +15,7 @@ from aiogram.filters import Command, CommandStart
 from aiogram.types import (
     Message,
     CallbackQuery,
+    ReplyKeyboardRemove,
     InlineKeyboardMarkup,
     InlineKeyboardButton,
 )
@@ -177,6 +178,24 @@ def step_keyboard(back_callback):
         [InlineKeyboardButton(text="⬅️  НАЗАД", callback_data=back_callback)],
         [InlineKeyboardButton(text="✖  ОТМЕНИТЬ", callback_data="cancel")],
     ])
+
+
+async def remove_old_keyboard(message: Message):
+    # Older bot versions used a persistent reply keyboard. Remove it once
+    # so users see only the new inline menu.
+    try:
+        await message.answer("✨ Обновляю новогоднее меню…", reply_markup=ReplyKeyboardRemove())
+    except Exception:
+        logging.exception("Could not remove the old reply keyboard")
+
+
+async def remove_inline_keyboard(callback: CallbackQuery):
+    try:
+        if callback.message:
+            await callback.message.edit_reply_markup(reply_markup=None)
+    except Exception:
+        # A stale or already-edited message should not interrupt navigation.
+        pass
 
 
 def share_link(user_id=None):
@@ -392,6 +411,7 @@ async def generate_prediction(data, dream_text):
 
 @dp.message(CommandStart())
 async def start(message: Message, state: FSMContext):
+    await remove_old_keyboard(message)
     parts = (message.text or "").split(maxsplit=1)
     payload = parts[1] if len(parts) > 1 else ""
     referrer_id = None
@@ -429,30 +449,35 @@ async def cancel_command(message: Message, state: FSMContext):
 @dp.callback_query(F.data == "menu:home")
 async def menu_home(callback: CallbackQuery, state: FSMContext):
     await callback.answer()
+    await remove_inline_keyboard(callback)
     await show_menu(callback.message, state)
 
 
 @dp.callback_query(F.data == "menu:predict")
 async def menu_predict(callback: CallbackQuery, state: FSMContext):
     await callback.answer()
+    await remove_inline_keyboard(callback)
     await begin_prediction(callback.message, state)
 
 
 @dp.callback_query(F.data == "menu:help")
 async def menu_help(callback: CallbackQuery, state: FSMContext):
     await callback.answer()
+    await remove_inline_keyboard(callback)
     await show_help(callback.message, state)
 
 
 @dp.callback_query(F.data == "menu:invite")
 async def menu_invite(callback: CallbackQuery, state: FSMContext):
     await callback.answer()
+    await remove_inline_keyboard(callback)
     await show_invites(callback.message, callback.from_user.id, state)
 
 
 @dp.callback_query(F.data == "cancel")
 async def callback_cancel(callback: CallbackQuery, state: FSMContext):
     await callback.answer("Анкета отменена")
+    await remove_inline_keyboard(callback)
     await show_menu(callback.message, state)
 
 
@@ -464,6 +489,7 @@ async def callback_mode(callback: CallbackQuery, state: FSMContext):
         await callback.answer("Сначала начни новое предсказание.", show_alert=True)
         return
 
+    await remove_inline_keyboard(callback)
     selected = "Для взрослого" if callback.data == "mode:adult" else "Для ребёнка"
     await state.update_data(mode=selected)
     await state.set_state(Form.name)
@@ -481,6 +507,7 @@ async def callback_mode(callback: CallbackQuery, state: FSMContext):
 @dp.callback_query(F.data == "back:mode")
 async def back_mode(callback: CallbackQuery, state: FSMContext):
     await callback.answer()
+    await remove_inline_keyboard(callback)
     await state.set_state(Form.mode)
     await callback.message.answer(
         "🎁 <b>ШАГ 1 ИЗ 4</b>\nДля кого готовим предсказание?",
@@ -492,6 +519,7 @@ async def back_mode(callback: CallbackQuery, state: FSMContext):
 @dp.callback_query(F.data == "back:name")
 async def back_name(callback: CallbackQuery, state: FSMContext):
     await callback.answer()
+    await remove_inline_keyboard(callback)
     await state.set_state(Form.name)
     await callback.message.answer(
         "✨ <b>ШАГ 2 ИЗ 4</b>\nКак зовут получателя предсказания?",
@@ -503,6 +531,7 @@ async def back_name(callback: CallbackQuery, state: FSMContext):
 @dp.callback_query(F.data == "back:year")
 async def back_year(callback: CallbackQuery, state: FSMContext):
     await callback.answer()
+    await remove_inline_keyboard(callback)
     await state.set_state(Form.year)
     await callback.message.answer(
         "📜 <b>ШАГ 3 ИЗ 4</b>\nКак прошёл 2026 год? Что было хорошего или смешного?",
@@ -615,6 +644,7 @@ async def run_prediction(message: Message, state: FSMContext, dream_text: str, u
 @dp.callback_query(F.data == "retry")
 async def retry_prediction(callback: CallbackQuery, state: FSMContext):
     await callback.answer("Пробуем ещё раз…")
+    await remove_inline_keyboard(callback)
     if await state.get_state() != Form.dream.state:
         await callback.message.answer("Начни новое предсказание через главное меню.")
         return
