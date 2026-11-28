@@ -164,6 +164,79 @@
       box-shadow:0 10px 28px rgba(80,115,158,.18);display:none}
     .loading{display:inline-block;width:14px;height:14px;border:2px solid rgba(255,255,255,.5);border-top-color:white;border-radius:50%;animation:spin .8s linear infinite}
     @keyframes spin{to{transform:rotate(360deg)}}
+    /* Premium voice-room / Liquid Glass refinements */
+    .screen-head{margin-bottom:17px}
+    .screen-title strong{font-size:clamp(23px,6vw,29px);letter-spacing:-.035em}
+    .chat-shell{position:relative;overflow:hidden;padding:0;border-radius:29px;
+      background:linear-gradient(145deg,rgba(255,255,255,.82),rgba(235,245,255,.52));
+      box-shadow:0 20px 55px rgba(85,125,179,.16),inset 0 1px 0 #fff}
+    .chat-shell:before{content:"";position:absolute;pointer-events:none;width:230px;height:230px;right:-110px;top:-135px;
+      background:radial-gradient(circle,rgba(255,255,255,.95),rgba(177,214,255,.26) 55%,transparent 73%)}
+    .chat-top{position:relative;display:flex;align-items:center;gap:12px;padding:17px 17px 13px;
+      border-bottom:1px solid rgba(255,255,255,.78)}
+    .santa-avatar{width:53px;height:53px;display:grid;place-items:center;flex:0 0 53px;border-radius:19px;
+      font-size:30px;background:linear-gradient(145deg,#fff,#dcecff);
+      border:1px solid rgba(255,255,255,.98);box-shadow:0 8px 20px rgba(103,147,200,.16),inset 0 1px 0 #fff}
+    .chat-presence{min-width:0;flex:1}
+    .chat-presence strong{display:block;color:#304967;font:700 17px Georgia,serif}
+    .chat-presence small{display:block;margin-top:4px;color:#8a9ab0;font-size:10px}
+    .online-pill{display:inline-flex;align-items:center;gap:6px;padding:7px 10px;border:1px solid rgba(255,255,255,.95);
+      border-radius:999px;background:rgba(255,255,255,.66);color:#6889ad;font-size:9px;font-weight:900;white-space:nowrap}
+    .online-pill:before{content:"";width:6px;height:6px;border-radius:50%;background:#79cba6;box-shadow:0 0 0 4px rgba(121,203,166,.14)}
+    .chat-list{position:relative;max-height:46vh;min-height:180px;padding:16px;gap:12px;
+      background:linear-gradient(180deg,rgba(230,242,255,.2),rgba(255,255,255,.12))}
+    .bubble{position:relative;max-width:88%;padding:13px 15px;border-radius:20px;font-size:13px;line-height:1.62;
+      box-shadow:0 8px 22px rgba(87,123,167,.08),inset 0 1px 0 rgba(255,255,255,.98)}
+    .bubble.user{border-bottom-right-radius:7px;background:linear-gradient(145deg,rgba(220,238,255,.96),rgba(255,255,255,.88))}
+    .bubble.assistant{border-bottom-left-radius:7px;background:linear-gradient(145deg,rgba(255,255,255,.96),rgba(248,244,235,.78))}
+    .bubble-meta{display:block;margin-top:8px;color:#9aa8b9;font-size:9px;font-weight:800;letter-spacing:.08em;text-transform:uppercase}
+    .bubble audio{width:100%;max-width:265px;height:38px;display:block;margin-top:10px}
+    .voice-message{display:flex;align-items:center;gap:9px;min-width:190px}
+    .voice-message .voice-play{width:34px;height:34px;display:grid;place-items:center;border:0;border-radius:50%;
+      background:linear-gradient(145deg,#8bb9ed,#5f91d4);color:#fff;font-size:14px}
+    .voice-message .voice-label{font-size:11px;font-weight:800;color:#54779f}
+    .chat-composer{position:relative;padding:14px 14px 13px;background:rgba(255,255,255,.48);
+      border-top:1px solid rgba(255,255,255,.88)}
+    .composer-label{display:flex;justify-content:space-between;align-items:center;margin:0 3px 9px;
+      color:#91a0b4;font-size:9px;font-weight:900;letter-spacing:.14em;text-transform:uppercase}
+    .chat-compose{gap:9px;margin:0;align-items:flex-end}
+    .chat-compose textarea{min-height:48px;max-height:112px;resize:none;padding:13px 15px;border-radius:18px;
+      background:rgba(255,255,255,.87);border:1px solid rgba(190,210,234,.72);box-shadow:inset 0 2px 6px rgba(89,125,169,.04)}
+    .mic{width:49px;height:49px;flex:0 0 49px;border-radius:18px;font-size:22px;
+      background:linear-gradient(145deg,rgba(255,255,255,.98),rgba(225,239,255,.82));
+      box-shadow:0 8px 20px rgba(89,132,185,.13),inset 0 1px 0 #fff}
+    .mic.recording{background:linear-gradient(145deg,#fff3f2,#ffe1e0);color:#d55d69;border-color:#ffc9c8}
+    #chat-send{width:49px;height:49px;flex:0 0 49px;padding:0;border-radius:18px;font-size:20px;
+      background:linear-gradient(145deg,#8bb9ef,#5e91d6);box-shadow:0 9px 22px rgba(85,142,213,.29)}
+    .recording-dock{display:none;margin-top:12px;padding:13px 14px;border:1px solid rgba(255,255,255,.98);
+      border-radius:20px;background:linear-gradient(145deg,rgba(255,255,255,.92),rgba(239,246,255,.78));
+      box-shadow:0 8px 22px rgba(95,133,178,.1),inset 0 1px 0 #fff}
+    .recording-dock.active{display:block;animation:record-in .22s ease-out}
+    @keyframes record-in{from{opacity:0;transform:translateY(7px)}to{opacity:1;transform:translateY(0)}}
+    .recording-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+    .recording-label{display:flex;align-items:center;gap:8px;color:#c45d68;font-size:11px;font-weight:900}
+    .record-dot{width:8px;height:8px;border-radius:50%;background:#e76d76;box-shadow:0 0 0 5px rgba(231,109,118,.13);animation:pulse 1s infinite}
+    .record-timer{color:#647f9f;font-variant-numeric:tabular-nums;font-size:12px;font-weight:900}
+    .waveform{height:42px;display:flex;align-items:center;justify-content:center;gap:3px;margin:8px 0 11px}
+    .waveform i{display:block;width:3px;height:8px;border-radius:5px;background:linear-gradient(180deg,#9cc8f3,#709fda);
+      transform-origin:center;animation:wave .7s ease-in-out infinite alternate}
+    .waveform i:nth-child(3n){animation-delay:-.4s}.waveform i:nth-child(3n+1){animation-delay:-.2s}
+    .waveform i:nth-child(4n){animation-duration:.9s}
+    @keyframes wave{to{height:30px;opacity:.65}}
+    .record-actions{display:grid;grid-template-columns:1fr 1.4fr;gap:8px}
+    .record-actions button{margin:0;min-height:42px}
+    .chat-status{display:flex;align-items:flex-start;gap:8px;margin:11px 3px 0;color:#8798ad;font-size:10px;line-height:1.5}
+    .chat-status:before{content:"✦";color:#82a8d7;font-size:13px;line-height:1}
+    .chat-status.error{color:#bd6670}.chat-status.error:before{content:"!";color:#bd6670}
+    .chat-tools{display:flex;justify-content:flex-end;margin-top:10px}
+    .chat-tools button{border:0;background:transparent;color:#9aa8b9;font-size:10px;font-weight:800;padding:7px 4px}
+    .chat-tools button:active{color:#557eae}
+    .status-card{margin-top:12px;padding:11px 13px;border:1px solid rgba(255,255,255,.92);border-radius:16px;
+      background:rgba(255,255,255,.52);color:#8193aa;font-size:10px;line-height:1.5}
+    .status-card strong{color:#557ca8}
+    .btn:active,.mic:active,.back:active{transform:scale(.97)}
+    .field:focus{border-color:rgba(113,164,222,.78);box-shadow:0 0 0 4px rgba(123,174,230,.12)}
+    .toast{border-radius:19px;background:rgba(249,252,255,.94);box-shadow:0 18px 42px rgba(76,113,159,.22)}
     @media(max-width:360px){.wrap{padding-left:12px;padding-right:12px}.grid{gap:8px}.tile{padding:12px;min-height:108px}
       .tile strong{font-size:12px}.hero{padding-left:13px;padding-right:13px}}
     @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
@@ -313,73 +386,123 @@
       goHome();
     }
 
+    let discardRecording=false;
+    let recordingStartedAt=0;
+    let recordingTimer=null;
     function renderTalk(){
       const history=(appData&&appData.talk_history)||[];
       let bubbles=history.map(m=>'<div class="bubble '+(m.role==="user"?"user":"assistant")+'">'+esc(m.content)+'</div>').join("");
-      if(!bubbles)bubbles='<div class="hint">Хо-хо-хо! Напиши мне или нажми на микрофон, чтобы записать голосовое сообщение.</div>';
-      setScreen("Разговор с Дедом Морозом","Пиши или говори — я отвечу голосом",
-        '<div class="panel"><div class="chat-list" id="chat-list">'+bubbles+'</div>'+
-        '<div class="chat-compose"><textarea class="field" id="chat-text" rows="1" placeholder="Напиши сообщение…"></textarea>'+
-        '<button class="mic" id="mic" title="Записать голосовое">🎙️</button><button class="btn" id="chat-send">➤</button></div>'+
-        '<button class="btn secondary full" id="chat-reset">🧹 Очистить историю разговора</button>'+
-        '<div class="status" id="chat-status">Голосовые записи распознаются защищённым голосовым сервисом.</div></div>');
+      if(!bubbles)bubbles='<div class="bubble assistant">Хо-хо-хо! 🎅 Я на связи. Напиши мне или отправь голосовое — я внимательно послушаю и отвечу.</div>';
+      setScreen("Разговор с Дедом Морозом","Тёплый разговор — текстом или голосом",
+        '<div class="chat-shell">'+
+          '<div class="chat-top"><div class="santa-avatar">🎅🏻</div><div class="chat-presence"><strong>Дед Мороз</strong><small>Слушаю тебя внимательно</small></div><span class="online-pill">Резиденция</span></div>'+
+          '<div class="chat-list" id="chat-list">'+bubbles+'</div>'+
+          '<div class="chat-composer"><div class="composer-label"><span>Твоё сообщение</span><span>✦ 2027</span></div>'+
+            '<div class="chat-compose"><textarea class="field" id="chat-text" rows="1" maxlength="1200" placeholder="Расскажи о своём желании…"></textarea>'+
+            '<button class="mic" id="mic" type="button" aria-label="Записать голосовое" title="Записать голосовое">🎙</button>'+
+            '<button class="btn" id="chat-send" type="button" aria-label="Отправить">➤</button></div>'+
+            '<div class="recording-dock" id="recording-dock"><div class="recording-head"><span class="recording-label"><i class="record-dot"></i> Идёт запись</span><span class="record-timer" id="record-timer">00:00</span></div>'+
+              '<div class="waveform" aria-hidden="true">'+Array.from({length:31},()=>'<i></i>').join("")+'</div>'+
+              '<div class="record-actions"><button class="btn secondary" id="record-cancel" type="button">Отмена</button><button class="btn" id="record-send" type="button">✓ Отправить голос</button></div></div>'+
+            '<div class="chat-status" id="chat-status">Нажми на микрофон, чтобы записать сообщение. Голос можно прослушать перед отправкой.</div>'+
+            '<div class="chat-tools"><button id="chat-reset" type="button">Очистить историю разговора</button></div>'+
+          '</div></div>');
       const list=document.getElementById("chat-list");list.scrollTop=list.scrollHeight;
-      document.getElementById("chat-send").addEventListener("click",()=>sendChatText());
-      document.getElementById("chat-text").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();sendChatText();}});
+      document.getElementById("chat-send").addEventListener("click",sendChatText);
+      document.getElementById("chat-text").addEventListener("input",e=>{
+        e.target.style.height="auto";e.target.style.height=Math.min(e.target.scrollHeight,112)+"px";
+      });
+      document.getElementById("chat-text").addEventListener("keydown",e=>{
+        if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();sendChatText();}
+      });
       document.getElementById("mic").addEventListener("click",toggleRecording);
+      document.getElementById("record-send").addEventListener("click",()=>stopRecording(true));
+      document.getElementById("record-cancel").addEventListener("click",()=>stopRecording(false));
       document.getElementById("chat-reset").addEventListener("click",async()=>{
         if(!confirm("Очистить историю разговора с Дедом Морозом?"))return;
-        try{await api("chat-reset");appData.talk_history=[];renderTalk();showToast("История разговора очищена.");}
-        catch(e){showToast(e.message);}
+        try{await api("chat-reset");appData.talk_history=[];renderTalk();showToast("История очищена.");}
+        catch(e){setChatStatus(e.message,true);}
       });
     }
-    function appendBubble(role,text,audio){
+    function setChatStatus(message,isError=false){
+      const el=document.getElementById("chat-status");if(!el)return;
+      el.textContent=message;el.classList.toggle("error",!!isError);
+    }
+    function appendBubble(role,text,audio,mimeType="audio/mpeg"){
       const list=document.getElementById("chat-list");if(!list)return;
       const el=document.createElement("div");el.className="bubble "+(role==="user"?"user":"assistant");
       el.textContent=text;
-      if(audio){const player=document.createElement("audio");player.controls=true;player.preload="none";player.src="data:audio/mpeg;base64,"+audio;el.appendChild(player);}
+      if(audio){
+        const player=document.createElement("audio");player.controls=true;player.preload="none";
+        player.src="data:"+mimeType+";base64,"+audio;el.appendChild(player);
+        const meta=document.createElement("span");meta.className="bubble-meta";meta.textContent=role==="user"?"Твоё голосовое":"Голос Деда Мороза";el.appendChild(meta);
+      }
       list.appendChild(el);list.scrollTop=list.scrollHeight;
     }
     async function sendChatText(){
       const field=document.getElementById("chat-text");const text=field.value.trim();if(!text)return;
-      field.value="";await sendChat({text});
+      field.value="";field.style.height="auto";await sendChat({text});
     }
     async function sendChat(payload){
-      const status=document.getElementById("chat-status");const send=document.getElementById("chat-send");if(send)send.disabled=true;
-      if(status)status.textContent="Дед Мороз внимательно слушает…";
+      const send=document.getElementById("chat-send"),mic=document.getElementById("mic");
+      if(send)send.disabled=true;if(mic)mic.disabled=true;
+      setChatStatus(payload.audio?"Передаю твоё голосовое Деду Морозу…":"Дед Мороз читает твоё сообщение…");
       if(payload.text)appendBubble("user",payload.text);
       try{
         const result=await api("chat",payload);
-        if(payload.audio&&result.transcript)appendBubble("user","🎙 "+result.transcript);
+        if(payload.audio&&result.transcript)appendBubble("user",result.transcript,payload.audio,payload.mimeType||"audio/webm");
         appendBubble("assistant",result.reply,result.audio);
-        if(status)status.textContent=result.voice_error||"Ответ готов. Можешь продолжать разговор.";
+        setChatStatus(result.voice_error||"Ответ готов. Я рядом — можешь продолжать разговор.",!!result.voice_error);
         appData.talk_history=result.history||[];
-      }catch(e){showToast(e.message);if(status)status.textContent=e.message;}
-      finally{if(send)send.disabled=false;}
+      }catch(e){setChatStatus(e.message,true);showToast(e.message);}
+      finally{if(send)send.disabled=false;if(mic)mic.disabled=false;}
     }
     async function toggleRecording(){
-      const mic=document.getElementById("mic");const status=document.getElementById("chat-status");
-      if(recording){stopRecording();return;}
-      if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia||!window.MediaRecorder){showToast("Запись голоса не поддерживается этим браузером. Можно написать сообщение.");return;}
+      const mic=document.getElementById("mic");
+      if(recording){stopRecording(true);return;}
+      if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia||!window.MediaRecorder){
+        setChatStatus("Запись недоступна в этом браузере. Можно отправить сообщение текстом.",true);return;
+      }
       try{
-        mediaStream=await navigator.mediaDevices.getUserMedia({audio:true});
+        mediaStream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
         let mime="";
-        for(const candidate of ["audio/webm;codecs=opus","audio/mp4","audio/ogg;codecs=opus","audio/webm"]){if(MediaRecorder.isTypeSupported(candidate)){mime=candidate;break;}}
-        mediaRecorder=new MediaRecorder(mediaStream,mime?{mimeType:mime}:undefined);recordedChunks=[];
-        mediaRecorder.ondataavailable=e=>{if(e.data&&e.data.size)recordedChunks.push(e.data);};
+        for(const candidate of ["audio/webm;codecs=opus","audio/mp4","audio/ogg;codecs=opus","audio/webm"]){
+          if(MediaRecorder.isTypeSupported(candidate)){mime=candidate;break;}
+        }
+        mediaRecorder=new MediaRecorder(mediaStream,mime?{mimeType:mime}:undefined);
+        recordedChunks=[];discardRecording=false;mediaRecorder.ondataavailable=e=>{if(e.data&&e.data.size)recordedChunks.push(e.data);};
         mediaRecorder.onstop=async()=>{
-          const blob=new Blob(recordedChunks,{type:mediaRecorder.mimeType||"audio/webm"});
-          const type=blob.type||"audio/webm";
-          if(blob.size){const base64=await blobToBase64(blob);await sendChat({audio:base64,mimeType:type});}
-          mediaStream&&mediaStream.getTracks().forEach(t=>t.stop());mediaStream=null;
+          const recorder=mediaRecorder;const blob=new Blob(recordedChunks,{type:recorder&&recorder.mimeType||"audio/webm"});
+          const type=(blob.type||"audio/webm").split(";")[0];
+          if(!discardRecording&&blob.size){
+            setChatStatus("Голосовое записано. Отправляю на распознавание…");
+            const base64=await blobToBase64(blob);await sendChat({audio:base64,mimeType:type});
+          }else if(discardRecording){setChatStatus("Запись отменена.");}
+          if(mediaStream){mediaStream.getTracks().forEach(t=>t.stop());mediaStream=null;}
+          recordedChunks=[];mediaRecorder=null;
         };
-        mediaRecorder.start();recording=true;mic.classList.add("recording");mic.textContent="■";
-        if(status)status.textContent="Идёт запись… Нажми ■, чтобы отправить голос.";
-      }catch(e){showToast("Не удалось включить микрофон. Разреши доступ к микрофону в Telegram.");}
+        mediaRecorder.start(250);recording=true;recordingStartedAt=Date.now();
+        const dock=document.getElementById("recording-dock");if(dock)dock.classList.add("active");
+        if(mic){mic.classList.add("recording");mic.textContent="●";}
+        const timer=document.getElementById("record-timer");
+        clearInterval(recordingTimer);recordingTimer=setInterval(()=>{
+          if(timer){const seconds=Math.floor((Date.now()-recordingStartedAt)/1000);timer.textContent=String(Math.floor(seconds/60)).padStart(2,"0")+":"+String(seconds%60).padStart(2,"0");}
+        },250);
+        setChatStatus("Говори спокойно — я слушаю. Нажми «Отправить голос», когда закончишь.");
+      }catch(e){
+        if(mediaStream){mediaStream.getTracks().forEach(t=>t.stop());mediaStream=null;}
+        setChatStatus("Не удалось включить микрофон. Разреши доступ к микрофону в Telegram.",true);
+      }
     }
-    function stopRecording(){
-      if(mediaRecorder&&recording){recording=false;mediaRecorder.stop();}
-      const mic=document.getElementById("mic");if(mic){mic.classList.remove("recording");mic.textContent="🎙️";}
+    function stopRecording(send=true){
+      if(mediaRecorder&&recording){
+        discardRecording=!send;recording=false;clearInterval(recordingTimer);recordingTimer=null;
+        const dock=document.getElementById("recording-dock");if(dock)dock.classList.remove("active");
+        const mic=document.getElementById("mic");if(mic){mic.classList.remove("recording");mic.textContent="🎙";}
+        if(mediaRecorder.state!=="inactive")mediaRecorder.stop();
+      }else if(mediaStream){
+        mediaStream.getTracks().forEach(t=>t.stop());mediaStream=null;
+      }
     }
     async function blobToBase64(blob){
       const buffer=await blob.arrayBuffer();const bytes=new Uint8Array(buffer);let binary="";
