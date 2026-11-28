@@ -434,7 +434,96 @@ async def _deliver_daily(bot, db, today):
     logging.info("Daily Santa messages for %s: %s sent of %s subscribers", today, sent, len(subscribers))
 
 
-async def daily_dispatch_loop(bot, db):
+async def _perform_draw(bot, db):
+    existing = db.execute("SELECT * FROM contest_draws ORDER BY id DESC LIMIT 1").fetchone()
+    if existing:
+        return {"status": "already_drawn", "winner": existing}
+    now = _now()
+    draw_at = _parse_local(CONTEST_DRAW_AT)
+    deadline = _parse_local(CONTEST_DEADLINE)
+    if now < draw_at:
+        return {"status": "not_due", "draw_at": draw_at}
+    if _setting(db, "contest_open", "0") == "1" and now <= deadline:
+        return {"status": "still_open"}
+    entries = db.execute(
+        "SELECT * FROM parent_entries WHERE status='eligible' ORDER BY id"
+    ).fetchall()
+    if not entries:
+        return {"status": "empty"}
+
+    winner = secrets.choice(entries)
+    draw_date = _local_iso(now)
+    db.execute(
+        """INSERT INTO contest_draws(draw_date,winner_user_id,winner_username,city,wish,letter,created_at)
+           VALUES(?,?,?,?,?,?,?)""",
+        (draw_date, winner["user_id"], winner["username"], winner["city"], winner["wish"], winner["letter"], draw_date),
+    )
+    db.execute(
+        "UPDATE parent_entries SET status=CASE WHEN user_id=? THEN 'winner' ELSE 'not_selected' END",
+        (winner["user_id"],),
+    )
+    db.commit()
+
+    row = [
+        draw_date,
+        ("@" + winner["username"]) if winner["username"] else "",
+        winner["city"],
+        str(winner["user_id"]),
+        winner["wish"],
+        winner["letter"],
+        "Победитель выбран случайным образом; участники уведомлены",
+        "Ожидает согласования и отправки подарка",
+    ]
+    try:
+        await asyncio.to_thread(_append_sheet_row, "Розыгрыш", row, None)
+    except Exception as exc:
+        logging.warning("Could not write winner to Google Sheet: %s", str(exc)[:250])
+
+    notified = 0
+    failed = 0
+    for entry in entries:
+        try:
+            if entry["user_id"] == winner["user_id"]:
+                await bot.send_message(
+                    entry["user_id"],
+                    "🎅 <b>ХО-ХО-ХО! ВЫ ПОБЕДИЛИ!</b>\n\n"
+                    "Дед Мороз выбрал именно вашу заявку! 🎁\n"
+                    f"Ваш город: <b>{html.escape(winner['city'])}</b>\n"
+                    f"Ваша мечта: <b>{html.escape(winner['wish'])}</b>\n\n"
+                    "Я скоро свяжусь с вами, чтобы согласовать подарок и его доставку. "
+                    "Пожалуйста, пока не отправляйте адрес или телефон в общий чат.",
+                    parse_mode="HTML",
+                )
+            else:
+                await bot.send_message(
+                    entry["user_id"],
+                    "🎄 <b>НОВОСТИ ИЗ РЕЗИДЕНЦИИ ДЕДА МОРОЗА</b>\n\n"
+                    "Спасибо, что поделились своей новогодней мечтой! ❤️ "
+                    "Сегодня я провёл розыгрыш и уже связался с победителем. "
+                    "В этот раз подарок отправится другой семье, но ваше письмо останется "
+                    "в моей волшебной книге добрых историй. Спасибо за участие и веру в чудеса!",
+                    parse_mode="HTML",
+                )
+            notified += 1
+        except Exception as exc:
+            failed += 1
+            logging.warning(
+                "Contest result notification failed for %s: %s",
+                entry["user_id"], str(exc)[:200]
+            )
+        await asyncio.sleep(0.06)
+
+    return {
+        "status": "drawn",
+        "winner": winner,
+        "notified": notified,
+        "failed": failed,
+        "total": len(entries),
+        "draw_date": draw_date,
+    }
+
+
+async def daily_dispatch_loop(bot, db, admin_ids):
     last_sync = 0
     while True:
         try:
@@ -445,6 +534,33 @@ async def daily_dispatch_loop(bot, db):
                 hour, minute = 10, 0
             if (now.hour, now.minute) >= (hour, minute):
                 await _deliver_daily(bot, db, now.date())
+            if now >= _parse_local(CONTEST_DRAW_AT):
+                if _setting(db, "contest_empty_draw_checked", "0") != "1":
+                    draw_result = await _perform_draw(bot, db)
+                    if draw_result["status"] == "drawn":
+                        winner = draw_result["winner"]
+                        admin_text = (
+                            "🏆 <b>АВТОМАТИЧЕСКИЙ РОЗЫГРЫШ ЗАВЕРШЁН</b>\\n\\n"
+                            f"Победитель: @{html.escape(winner['username'] or 'без ника')}\\n"
+                            f"Город: {html.escape(winner['city'])}\\n"
+                            f"Подарок: {html.escape(winner['wish'])}\\n"
+                            f"Уведомлено: {draw_result['notified']} • Не доставлено: {draw_result['failed']}"
+                        )
+                        for admin_id in admin_ids:
+                            try:
+                                await bot.send_message(admin_id, admin_text, parse_mode="HTML")
+                            except Exception:
+                                logging.exception("Could not send automatic draw summary to admin %s", admin_id)
+                    elif draw_result["status"] == "empty":
+                        _set_setting(db, "contest_empty_draw_checked", "1")
+                        for admin_id in admin_ids:
+                            try:
+                                await bot.send_message(
+                                    admin_id,
+                                    "📮 Наступила дата розыгрыша, но допущенных заявок нет. Победитель не выбран."
+                                )
+                            except Exception:
+                                logging.exception("Could not send empty-draw notice to admin %s", admin_id)
             if time.time() - last_sync > 900:
                 await sync_pending_entries(db)
                 last_sync = time.time()
@@ -767,107 +883,43 @@ def register_enhancements(dp, bot, db, admin_ids, is_admin):
         _set_setting(db, "contest_open", "0")
         await message.answer("📮 Приём новых заявок закрыт.")
 
-    @dp.message(Command("drawwinner"))
+        @dp.message(Command("drawwinner"))
     async def draw_winner(message: Message):
         if not is_admin(message.from_user.id):
             return
-        existing = db.execute("SELECT * FROM contest_draws ORDER BY id DESC LIMIT 1").fetchone()
-        if existing:
+        result = await _perform_draw(bot, db)
+        if result["status"] == "already_drawn":
+            winner = result["winner"]
             await message.answer(
-                f"🏆 Победитель уже выбран: <code>{existing['winner_user_id']}</code>. "
-                "Повторный розыгрыш заблокирован.",
+                f"🏆 Победитель уже выбран: <code>{winner['winner_user_id']}</code>. Повторный розыгрыш заблокирован.",
                 parse_mode="HTML",
             )
             return
-        if _now() < _parse_local(CONTEST_DRAW_AT):
+        if result["status"] == "not_due":
             await message.answer(
-                f"Розыгрыш разрешён не раньше {_parse_local(CONTEST_DRAW_AT).strftime('%d.%m.%Y %H:%M')} "
-                f"({TZ_NAME})."
+                f"Автоматический розыгрыш состоится не раньше "
+                f"{result['draw_at'].strftime('%d.%m.%Y %H:%M')} ({TZ_NAME})."
             )
             return
-        if _setting(db, "contest_open", "0") == "1" and _now() <= _parse_local(CONTEST_DEADLINE):
+        if result["status"] == "still_open":
             await message.answer("Сначала закрой приём заявок командой /closecontest.")
             return
-        entries = db.execute(
-            "SELECT * FROM parent_entries WHERE status='eligible' ORDER BY id"
-        ).fetchall()
-        if not entries:
+        if result["status"] == "empty":
             await message.answer("Пока нет допущенных заявок — победителя выбрать нельзя.")
             return
-        winner = secrets.choice(entries)
-        draw_date = _local_iso(_now())
-        db.execute(
-            """INSERT INTO contest_draws(draw_date,winner_user_id,winner_username,city,wish,letter,created_at)
-               VALUES(?,?,?,?,?,?,?)""",
-            (draw_date, winner["user_id"], winner["username"], winner["city"], winner["wish"], winner["letter"], draw_date),
-        )
-        db.execute(
-            "UPDATE parent_entries SET status=CASE WHEN user_id=? THEN 'winner' ELSE 'not_selected' END",
-            (winner["user_id"],),
-        )
-        db.commit()
-
-        row = [
-            draw_date,
-            ("@" + winner["username"]) if winner["username"] else "",
-            winner["city"],
-            str(winner["user_id"]),
-            winner["wish"],
-            winner["letter"],
-            "Победитель выбран случайным образом; уведомление отправлено",
-            "Ожидает согласования и отправки подарка",
-        ]
-        try:
-            await asyncio.to_thread(_append_sheet_row, "Розыгрыш", row, None)
-        except Exception as exc:
-            logging.warning("Could not write winner to Google Sheet: %s", str(exc)[:250])
-
-        notified = 0
-        failed_notifications = 0
-        for entry in entries:
-            try:
-                if entry["user_id"] == winner["user_id"]:
-                    await bot.send_message(
-                        entry["user_id"],
-                        "🎅 <b>ХО-ХО-ХО! ВЫ ПОБЕДИЛИ!</b>\n\n"
-                        "Дед Мороз выбрал именно вашу заявку! 🎁\n"
-                        f"Ваш город: <b>{html.escape(winner['city'])}</b>\n"
-                        f"Ваша мечта: <b>{html.escape(winner['wish'])}</b>\n\n"
-                        "Я скоро свяжусь с вами, чтобы согласовать подарок и его доставку. "
-                        "Пожалуйста, пока не отправляйте адрес или телефон в общий чат.",
-                        parse_mode="HTML",
-                    )
-                else:
-                    await bot.send_message(
-                        entry["user_id"],
-                        "🎄 <b>НОВОСТИ ИЗ РЕЗИДЕНЦИИ ДЕДА МОРОЗА</b>\n\n"
-                        "Спасибо, что поделились своей новогодней мечтой! ❤️ "
-                        "Сегодня я провёл розыгрыш и уже связался с победителем. "
-                        "В этот раз подарок отправится другой семье, но ваше письмо останется "
-                        "в моей волшебной книге добрых историй. Спасибо за участие и веру в чудеса!",
-                        parse_mode="HTML",
-                    )
-                notified += 1
-            except Exception as exc:
-                failed_notifications += 1
-                logging.warning(
-                    "Contest result notification failed for %s: %s",
-                    entry["user_id"], str(exc)[:200]
-                )
-            await asyncio.sleep(0.06)
-
+        winner = result["winner"]
         await message.answer(
-            "🏆 <b>ПОБЕДИТЕЛЬ ВЫБРАН</b>\n\n"
-            f"Telegram ID: <code>{winner['user_id']}</code>\n"
-            f"Ник: @{html.escape(winner['username'] or 'не указан')}\n"
-            f"Город: {html.escape(winner['city'])}\n"
-            f"Подарок: {html.escape(winner['wish'])}\n\n"
-            f"Уведомлено участников: <b>{notified}</b> • Не доставлено: <b>{failed_notifications}</b>\n\n"
-            "Проверь данные и свяжись с победителем для согласования доставки.",
+            "🏆 <b>ПОБЕДИТЕЛЬ ВЫБРАН</b>\\n\\n"
+            f"Telegram ID: <code>{winner['user_id']}</code>\\n"
+            f"Ник: @{html.escape(winner['username'] or 'не указан')}\\n"
+            f"Город: {html.escape(winner['city'])}\\n"
+            f"Подарок: {html.escape(winner['wish'])}\\n\\n"
+            f"Уведомлено участников: <b>{result['notified']}</b> • Не доставлено: <b>{result['failed']}</b>\\n\\n"
+            "Результаты отправлены участникам. Свяжись с победителем для согласования доставки.",
             parse_mode="HTML",
         )
 
-    @dp.message(Command("dailytest"))
+@dp.message(Command("dailytest"))
     async def daily_test(message: Message):
         if not is_admin(message.from_user.id):
             return
@@ -880,7 +932,7 @@ def register_enhancements(dp, bot, db, admin_ids, is_admin):
         )
 
     # Start the background delivery loop once per process.
-    asyncio.create_task(daily_dispatch_loop(bot, db))
+    asyncio.create_task(daily_dispatch_loop(bot, db, admin_ids))
 
 
 async def _send_generated_fun(message, kind, first_name):
