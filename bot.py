@@ -27,6 +27,9 @@ from aiogram.types import (
     InlineKeyboardMarkup,
     InlineKeyboardButton,
     WebAppInfo,
+    BotCommand,
+    BotCommandScopeDefault,
+    BotCommandScopeChat,
 )
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.fsm.context import FSMContext
@@ -3398,6 +3401,56 @@ async def main():
         bot_username = me.username or ""
         logging.info("Starting Ded Moroz bot @%s", bot_username)
         logging.info("Admin IDs configured: %s", len(ADMIN_IDS))
+
+        # Telegram command menu (the list shown beside the message field).
+        user_commands = [
+            BotCommand(command="start", description="Открыть резиденцию Деда Мороза"),
+            BotCommand(command="menu", description="Главное меню"),
+            BotCommand(command="talk", description="Поговорить с Дедом Морозом"),
+            BotCommand(command="help", description="Помощь и инструкция"),
+            BotCommand(command="history", description="История предсказаний"),
+            BotCommand(command="mystats", description="Мой профиль и статистика"),
+            BotCommand(command="voicecheck", description="Проверить голос Деда Мороза"),
+            BotCommand(command="talkreset", description="Очистить историю разговора"),
+            BotCommand(command="myid", description="Узнать свой Telegram ID"),
+            BotCommand(command="cancel", description="Отменить действие"),
+        ]
+        await bot.set_my_commands(
+            user_commands,
+            scope=BotCommandScopeDefault(),
+            language_code="ru",
+        )
+
+        # Admin-only commands are visible only in the private chats of configured admins.
+        admin_commands = user_commands + [
+            BotCommand(command="admin", description="Панель администратора"),
+            BotCommand(command="aistatus", description="Проверить подключение AI"),
+            BotCommand(command="settextlimit", description="Изменить дневной лимит текста"),
+            BotCommand(command="setimagelimit", description="Изменить лимит открыток"),
+            BotCommand(command="imageon", description="Включить генерацию открыток"),
+            BotCommand(command="imageoff", description="Выключить генерацию открыток"),
+            BotCommand(command="setwelcomevideo", description="Сохранить приветственное видео"),
+            BotCommand(command="testwelcomevideo", description="Проверить приветственное видео"),
+            BotCommand(command="disablewelcomevideo", description="Отключить приветственное видео"),
+            BotCommand(command="contestdraft", description="Получить черновик правил розыгрыша"),
+            BotCommand(command="opencontest", description="Открыть приём заявок"),
+            BotCommand(command="closecontest", description="Закрыть приём заявок"),
+            BotCommand(command="conteststats", description="Статистика заявок"),
+            BotCommand(command="sheetcheck", description="Проверить Google Sheets"),
+            BotCommand(command="syncsheet", description="Повторить синхронизацию заявок"),
+            BotCommand(command="drawwinner", description="Проверить возможность розыгрыша"),
+            BotCommand(command="dailytest", description="Тест ежедневного послания"),
+        ]
+        for admin_id in ADMIN_IDS:
+            try:
+                await bot.set_my_commands(
+                    admin_commands,
+                    scope=BotCommandScopeChat(chat_id=admin_id),
+                    language_code="ru",
+                )
+            except Exception:
+                logging.exception("Could not set admin command menu for chat %s", admin_id)
+
         if not ADMIN_IDS:
             logging.warning("No admin IDs configured. Set Railway variable ADMIN_IDS to your personal Telegram ID.")
         from enhancements import register_enhancements
