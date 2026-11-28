@@ -607,6 +607,64 @@
     }
     function clearVideoObjectUrl(){if(videoObjectUrl){URL.revokeObjectURL(videoObjectUrl);videoObjectUrl=null;}}
     function base64ToObjectUrl(base64,mime){const binary=atob(base64);const bytes=new Uint8Array(binary.length);for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);return URL.createObjectURL(new Blob([bytes],{type:mime}));}
+    function roundedRect(ctx,x,y,w,h,r){
+      ctx.beginPath();ctx.moveTo(x+r,y);ctx.arcTo(x+w,y,x+w,y+h,r);ctx.arcTo(x+w,y+h,x,y+h,r);
+      ctx.arcTo(x,y+h,x,y,r);ctx.arcTo(x,y,x+w,y,r);ctx.closePath();
+    }
+    function wrapCanvasText(ctx,text,maxWidth){
+      const words=String(text||"").split(/\s+/);const lines=[];let line="";
+      for(const word of words){const test=line?line+" "+word:word;
+        if(line&&ctx.measureText(test).width>maxWidth){lines.push(line);line=word;}else line=test;}
+      if(line)lines.push(line);return lines.slice(0,5);
+    }
+    async function createOfflineGreetingVideo(message){
+      if(!window.MediaRecorder||!HTMLCanvasElement.prototype.captureStream)throw new Error("Резервное видео не поддерживается этим браузером.");
+      const canvas=document.createElement("canvas");canvas.width=720;canvas.height=960;
+      const ctx=canvas.getContext("2d");if(!ctx)throw new Error("Не удалось открыть видеохолст.");
+      const stream=canvas.captureStream(24);let options={};
+      for(const mime of ["video/webm;codecs=vp9","video/webm;codecs=vp8","video/webm"]){
+        if(MediaRecorder.isTypeSupported(mime)){options={mimeType:mime};break;}
+      }
+      const recorder=new MediaRecorder(stream,options),chunks=[];
+      const flakes=Array.from({length:76},()=>({x:Math.random()*720,y:Math.random()*960,r:1+Math.random()*3,v:.5+Math.random()*1.7,drift:(Math.random()-.5)*.8}));
+      const lines=(()=>{
+        ctx.font="29px Georgia,serif";return wrapCanvasText(ctx,message||"Пусть новый год принесёт радость, тепло и исполнение добрых желаний!",520);
+      })();
+      return await new Promise((resolve,reject)=>{
+        recorder.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data);};
+        recorder.onerror=()=>{stream.getTracks().forEach(t=>t.stop());reject(new Error("Не удалось записать резервное видео."));};
+        recorder.onstop=()=>{stream.getTracks().forEach(t=>t.stop());resolve(new Blob(chunks,{type:recorder.mimeType||"video/webm"}));};
+        recorder.start(250);
+        const started=performance.now(),duration=6200;
+        function draw(now){
+          const elapsed=now-started,phase=elapsed/duration;
+          const bg=ctx.createLinearGradient(0,0,720,960);bg.addColorStop(0,"#d8ecff");bg.addColorStop(.52,"#f8f6f1");bg.addColorStop(1,"#e4efff");
+          ctx.fillStyle=bg;ctx.fillRect(0,0,720,960);
+          const glow=ctx.createRadialGradient(120,100,10,120,100,360);glow.addColorStop(0,"rgba(255,255,255,.92)");glow.addColorStop(1,"rgba(255,255,255,0)");
+          ctx.fillStyle=glow;ctx.fillRect(0,0,720,520);
+          ctx.save();ctx.shadowColor="rgba(63,103,151,.17)";ctx.shadowBlur=34;ctx.shadowOffsetY=16;
+          roundedRect(ctx,42,38,636,884,48);ctx.fillStyle="rgba(255,255,255,.43)";ctx.fill();
+          ctx.shadowColor="transparent";ctx.strokeStyle="rgba(255,255,255,.95)";ctx.lineWidth=3;ctx.stroke();ctx.restore();
+          ctx.save();roundedRect(ctx,58,54,604,852,38);ctx.strokeStyle="rgba(255,255,255,.58)";ctx.lineWidth=2;ctx.stroke();ctx.restore();
+          ctx.textAlign="center";ctx.textBaseline="middle";
+          ctx.fillStyle="#6888ad";ctx.font="bold 15px Arial,sans-serif";ctx.letterSpacing="5px";
+          ctx.fillText("НОВОГОДНЯЯ РЕЗИДЕНЦИЯ",360,145);
+          ctx.font="88px system-ui, sans-serif";ctx.fillText("🎅🏻",360,270);
+          ctx.fillStyle="#2e4767";ctx.font="bold 46px Georgia,serif";ctx.fillText("С Новым 2027 годом!",360,375);
+          ctx.fillStyle="#c7a86f";ctx.font="24px Georgia,serif";ctx.fillText("✦  ❄  ✦  ❄  ✦",360,440);
+          ctx.fillStyle="#607b9e";ctx.font="bold 16px Arial,sans-serif";ctx.letterSpacing="3px";ctx.fillText("ТВОЁ ПОЗДРАВЛЕНИЕ",360,515);
+          ctx.fillStyle="#405a78";ctx.font="29px Georgia,serif";ctx.letterSpacing="0px";
+          lines.forEach((line,index)=>ctx.fillText(line,360,590+index*48,560));
+          ctx.fillStyle="#6888ad";ctx.font="italic 24px Georgia,serif";ctx.fillText("С теплом, Дед Мороз и Снегурочка",360,825);
+          ctx.fillStyle="rgba(255,255,255,.95)";
+          flakes.forEach(f=>{f.y+=f.v;f.x+=f.drift;if(f.y>970){f.y=-10;f.x=Math.random()*720;}if(f.x<0)f.x=720;if(f.x>720)f.x=0;
+            ctx.beginPath();ctx.arc(f.x,f.y,f.r,0,Math.PI*2);ctx.fill();});
+          ctx.restore();
+          if(elapsed<duration)requestAnimationFrame(draw);else setTimeout(()=>{if(recorder.state!=="inactive")recorder.stop();},180);
+        }
+        requestAnimationFrame(draw);
+      });
+    }
     function goHome(){
       stopRecording(false);clearVideoObjectUrl();
       currentScreen="home";home.style.display="block";screen.style.display="none";
@@ -879,18 +937,37 @@
       });
     }
     function renderVideo(){
-      setScreen("Видеопоздравление","Настоящая AI-анимация с голосом Деда Мороза",
+      setScreen("Видеопоздравление","Живое новогоднее поздравление в стеклянном стиле",
         '<div class="panel"><h3>Что передать в поздравлении?</h3><textarea class="field" id="video-text" maxlength="220" placeholder="Пусть в новом году сбываются мечты, а каждый день приносит радость!"></textarea>'+
-        '<p class="hint">Сначала пробуем создать настоящее движущееся видео через Gemini Omni. Если модель недоступна на твоём тарифе, соберём MP4 из AI-иллюстрации и голоса. Доступно одно видео в день; генерация может расходовать платные API-кредиты.</p>'+
+        '<p class="hint">Сначала пробуем настоящее AI-видео. Если внешние сервисы временно недоступны, создадим красивую анимированную видеооткрытку прямо на устройстве.</p>'+
         '<button class="btn full" id="video-go">🎬 Создать видеопоздравление</button><div id="video-result" class="media-result"></div></div>');
       document.getElementById("video-go").addEventListener("click",async()=>{
-        const btn=document.getElementById("video-go"),out=document.getElementById("video-result");setBusy(btn,true,"Создаём видео…");
-        try{const r=await api("video",{message:document.getElementById("video-text").value});
+        const btn=document.getElementById("video-go"),out=document.getElementById("video-result");
+        const message=document.getElementById("video-text").value.trim()||"Пусть новый год принесёт радость, тепло и исполнение добрых желаний!";
+        setBusy(btn,true,"Создаём видео…");
+        try{
+          const r=await api("video",{message});
           videoObjectUrl=base64ToObjectUrl(r.video,"video/mp4");
-          out.innerHTML='<video controls playsinline preload="metadata" src="'+videoObjectUrl+'"></video>'+
+          out.innerHTML='<div class="status-card">'+esc(r.message||"AI-видео готово.")+'</div>'+
+            '<video controls playsinline preload="metadata" src="'+videoObjectUrl+'"></video>'+
             '<a class="btn secondary full" download="ded-moroz-greeting.mp4" href="'+videoObjectUrl+'">⬇️ Сохранить видео</a>';
-          showToast(r.message);
-        }catch(e){showToast(e.message);}finally{setBusy(btn,false);}
+          showToast(r.message||"Видеопоздравление готово!");
+        }catch(e){
+          try{
+            const blob=await createOfflineGreetingVideo(message);
+            videoObjectUrl=URL.createObjectURL(blob);
+            const extension=blob.type.includes("mp4")?"mp4":"webm";
+            out.innerHTML='<div class="status-card">AI-видеосервис сейчас недоступен. Создана резервная анимированная открытка на устройстве — без AI-озвучки.</div>'+
+              '<video controls playsinline preload="metadata" src="'+videoObjectUrl+'"></video>'+
+              '<a class="btn secondary full" download="ded-moroz-greeting.'+extension+'" href="'+videoObjectUrl+'">⬇️ Сохранить видео</a>'+
+              '<button class="speak-btn" id="video-speak" type="button">🔊 Озвучить поздравление</button>';
+            document.getElementById("video-speak").addEventListener("click",()=>speakOnDevice(message));
+            showToast("Создана резервная видеооткрытка. Её можно сохранить.");
+          }catch(localError){
+            out.innerHTML='<div class="result">'+esc(e.message)+" "+esc(localError.message)+'</div>';
+            showToast(e.message);
+          }
+        }finally{setBusy(btn,false);}
       });
     }
     function renderFun(kind){
