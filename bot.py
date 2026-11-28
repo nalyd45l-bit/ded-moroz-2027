@@ -257,7 +257,7 @@ def admin_stats_text():
         f"👥 Всего пользователей: <b>{total_users}</b>\n"
         f"🆕 Новых сегодня: <b>{new_today}</b>\n"
         f"📅 Новых за 7 дней: <b>{new_week}</b>\n"
-        f"🟢 Активных за 7 дней: <b>{active_week}</b>\n\n"
+        f"🎯 Получили предсказание за 7 дней: <b>{active_week}</b>\n\n"
         f"🎁 Всего предсказаний: <b>{total_predictions}</b>\n"
         f"✨ Предсказаний сегодня: <b>{predictions_today}</b>\n"
         f"👥 Пришли по приглашениям: <b>{total_referrals}</b>\n"
@@ -335,13 +335,16 @@ def admin_models_text():
 
 # ---------- KEYBOARDS ----------
 
-def menu_keyboard():
+def menu_keyboard(user_id=None):
     # One large, separate inline button per row for a clean Telegram layout.
-    return InlineKeyboardMarkup(inline_keyboard=[
+    rows = [
         [InlineKeyboardButton(text="🎁  СОЗДАТЬ ПРЕДСКАЗАНИЕ", callback_data="menu:predict")],
         [InlineKeyboardButton(text="👥  ПРИГЛАСИТЬ ДРУЗЕЙ", callback_data="menu:invite")],
         [InlineKeyboardButton(text="📖  КАК ЭТО РАБОТАЕТ", callback_data="menu:help")],
-    ])
+    ]
+    if user_id is not None and is_admin(user_id):
+        rows.append([InlineKeyboardButton(text="⚙️  АДМИН-ПАНЕЛЬ", callback_data="admin:home")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
 def mode_keyboard():
@@ -447,7 +450,7 @@ async def show_menu(message: Message, state: FSMContext, first_visit=False):
         "Ответь на несколько коротких вопросов — "
         "и Дед Мороз приготовит персональное новогоднее послание.\n\n"
         "<i>Выбери, что будем делать:</i>",
-        reply_markup=menu_keyboard(),
+        reply_markup=menu_keyboard(message.from_user.id),
         parse_mode="HTML",
     )
 
@@ -988,7 +991,7 @@ async def fallback_message(message: Message, state: FSMContext):
     else:
         await message.answer(
             "🎅 Я на связи! Выбери действие в главном меню.",
-            reply_markup=menu_keyboard(),
+            reply_markup=menu_keyboard(message.from_user.id),
         )
 
 
