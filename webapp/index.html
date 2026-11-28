@@ -353,7 +353,7 @@
     function clearVideoObjectUrl(){if(videoObjectUrl){URL.revokeObjectURL(videoObjectUrl);videoObjectUrl=null;}}
     function base64ToObjectUrl(base64,mime){const binary=atob(base64);const bytes=new Uint8Array(binary.length);for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);return URL.createObjectURL(new Blob([bytes],{type:mime}));}
     function goHome(){
-      stopRecording();clearVideoObjectUrl();
+      stopRecording(false);clearVideoObjectUrl();
       currentScreen="home";home.style.display="block";screen.style.display="none";
       updateNav("home");if(tg&&tg.BackButton)tg.BackButton.hide();
       window.scrollTo({top:0,behavior:"smooth"});
