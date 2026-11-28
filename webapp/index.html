@@ -3,64 +3,128 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#10233f">
-  <title>Резиденция Деда Мороза 2027</title>
+  <meta name="theme-color" content="#101b35">
+  <title>Новогодняя резиденция</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <style>
-    :root{color-scheme:dark;--gold:#f6d88c;--cream:#fff7e7;--muted:#c5d3e6;--panel:rgba(255,255,255,.09)}
+    :root{
+      color-scheme:dark;
+      --night:#101b35;--blue:#1c3155;--ice:#eaf4ff;--muted:#b7c8df;
+      --gold:#f3d28b;--gold2:#ffe9b7;--glass:rgba(255,255,255,.085);
+      --line:rgba(255,255,255,.13);--green:#a8d5b5;
+    }
     *{box-sizing:border-box}
-    body{margin:0;min-height:100vh;font-family:Inter,system-ui,-apple-system,Segoe UI,sans-serif;color:var(--cream);background:radial-gradient(circle at 50% 0%,#31577a 0,#173553 36%,#0c1b31 100%);overflow-x:hidden}
-    .snow{position:fixed;inset:0;pointer-events:none;overflow:hidden;opacity:.65}
-    .snow i{position:absolute;top:-12px;width:4px;height:4px;border-radius:50%;background:#fff;animation:fall linear infinite}
-    @keyframes fall{to{transform:translateY(110vh) translateX(25px)}}
-    .wrap{position:relative;max-width:560px;margin:0 auto;padding:24px 18px calc(28px + env(safe-area-inset-bottom))}
-    .hero{text-align:center;padding:22px 10px 20px}
-    .badge{display:inline-block;border:1px solid rgba(246,216,140,.55);border-radius:999px;padding:7px 12px;color:var(--gold);font-size:11px;letter-spacing:.15em;text-transform:uppercase;background:rgba(10,25,45,.28)}
-    .santa{font-size:76px;line-height:1.2;margin:16px 0 6px;filter:drop-shadow(0 8px 18px rgba(0,0,0,.25))}
-    h1{font-family:Georgia,serif;font-size:clamp(29px,8vw,42px);line-height:1.03;margin:8px 0;color:#fff4d8}
-    .subtitle{font-size:14px;line-height:1.55;color:var(--muted);max-width:390px;margin:12px auto 0}
-    .countdown{margin:18px auto 0;max-width:340px;padding:12px 16px;border:1px solid rgba(246,216,140,.35);border-radius:16px;background:linear-gradient(120deg,rgba(246,216,140,.13),rgba(255,255,255,.05))}
-    .countdown strong{display:block;color:var(--gold);font-family:Georgia,serif;font-size:26px}
-    .countdown span{font-size:11px;color:var(--muted);letter-spacing:.08em;text-transform:uppercase}
-    .section-label{margin:20px 4px 10px;color:var(--gold);font-size:11px;font-weight:700;letter-spacing:.18em;text-transform:uppercase}
-    .grid{display:grid;grid-template-columns:1fr 1fr;gap:11px}
-    button{font:inherit;color:inherit;cursor:pointer}
-    .tile{min-height:116px;text-align:left;border:1px solid rgba(255,255,255,.13);border-radius:20px;padding:16px;background:linear-gradient(145deg,rgba(255,255,255,.12),rgba(255,255,255,.045));box-shadow:0 12px 28px rgba(0,0,0,.12);transition:transform .16s,border-color .16s}
+    html{min-height:100%;background:var(--night)}
+    body{
+      margin:0;min-height:100vh;overflow-x:hidden;
+      font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;
+      color:var(--ice);
+      background:
+        radial-gradient(ellipse at 50% -10%,rgba(85,139,190,.55),transparent 48%),
+        radial-gradient(ellipse at 0% 50%,rgba(37,87,111,.28),transparent 45%),
+        linear-gradient(160deg,#203b61 0%,#142744 42%,#0d172d 100%);
+    }
+    button{font:inherit;color:inherit}
+    .snow{position:fixed;inset:0;overflow:hidden;pointer-events:none;opacity:.55}
+    .snow i{position:absolute;top:-12px;border-radius:50%;background:#fff;animation:fall linear infinite}
+    @keyframes fall{to{transform:translate3d(22px,110vh,0)}}
+    .wrap{position:relative;width:min(100%,560px);margin:0 auto;padding:calc(18px + env(safe-area-inset-top)) 16px calc(28px + env(safe-area-inset-bottom))}
+    .topline{display:flex;justify-content:space-between;align-items:center;gap:12px}
+    .badge{border:1px solid rgba(243,210,139,.42);border-radius:999px;padding:8px 12px;color:var(--gold2);font-size:10px;font-weight:800;letter-spacing:.13em;text-transform:uppercase;background:rgba(9,20,39,.32)}
+    .season{font-size:11px;color:var(--muted);white-space:nowrap}
+    .hero{text-align:center;padding:24px 8px 22px}
+    .characters{display:flex;justify-content:center;align-items:end;gap:12px;margin:6px auto 10px}
+    .character{width:88px;height:88px;display:grid;place-items:center;border:1px solid rgba(255,255,255,.17);border-radius:28px;background:linear-gradient(145deg,rgba(255,255,255,.16),rgba(255,255,255,.04));box-shadow:0 15px 34px rgba(0,0,0,.2);font-size:53px}
+    .character.snowmaiden{width:76px;height:76px;font-size:45px;border-color:rgba(243,210,139,.25)}
+    h1{margin:12px 0 7px;font:700 clamp(30px,8vw,40px)/1.04 Georgia,serif;color:#fff4db;letter-spacing:-.02em}
+    .subtitle{max-width:390px;margin:0 auto;color:var(--muted);font-size:13px;line-height:1.55}
+    .countdown{max-width:350px;margin:18px auto 0;padding:13px 15px;border:1px solid rgba(243,210,139,.32);border-radius:18px;background:linear-gradient(115deg,rgba(243,210,139,.12),rgba(255,255,255,.045))}
+    .countdown strong{display:block;color:var(--gold2);font:700 25px Georgia,serif}
+    .countdown span{display:block;margin-top:3px;color:var(--muted);font-size:10px;letter-spacing:.12em;text-transform:uppercase}
+    .voice-banner{display:flex;align-items:center;gap:12px;margin:0 0 22px;padding:15px;border:1px solid rgba(168,213,181,.28);border-radius:18px;background:linear-gradient(110deg,rgba(71,142,115,.23),rgba(255,255,255,.045))}
+    .voice-banner .mic{width:42px;height:42px;flex:0 0 42px;display:grid;place-items:center;border-radius:14px;background:rgba(168,213,181,.17);font-size:23px}
+    .voice-banner strong{display:block;font-size:13px;color:#e5ffeb}
+    .voice-banner small{display:block;margin-top:4px;font-size:11px;line-height:1.4;color:var(--muted)}
+    .section-label{margin:18px 4px 11px;color:var(--gold);font-size:10px;font-weight:800;letter-spacing:.17em;text-transform:uppercase}
+    .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+    .tile{
+      min-width:0;min-height:112px;text-align:left;display:flex;flex-direction:column;justify-content:space-between;
+      border:1px solid var(--line);border-radius:19px;padding:14px;
+      background:linear-gradient(145deg,rgba(255,255,255,.12),rgba(255,255,255,.045));
+      box-shadow:0 10px 24px rgba(0,0,0,.13);transition:transform .16s,border-color .16s;
+      overflow-wrap:anywhere;
+    }
     .tile:active{transform:scale(.975);border-color:var(--gold)}
-    .tile .icon{display:block;font-size:29px;margin-bottom:12px}
-    .tile strong{display:block;font-size:14px;line-height:1.25}
-    .tile small{display:block;margin-top:5px;color:var(--muted);font-size:11px;line-height:1.35}
-    .wide{grid-column:1/-1;min-height:92px;background:linear-gradient(120deg,rgba(173,44,55,.42),rgba(255,255,255,.07));border-color:rgba(255,208,161,.28)}
-    .note{text-align:center;color:#aebfd2;font-size:10px;line-height:1.5;margin:20px 12px 0}
-    .footer{text-align:center;margin-top:16px;color:rgba(255,247,231,.55);font:italic 13px Georgia,serif}
+    .tile .icon{display:block;font-size:25px;line-height:1;margin-bottom:12px}
+    .tile strong{display:block;font-size:13px;line-height:1.25;color:#fff7e7}
+    .tile small{display:block;margin-top:5px;font-size:10px;line-height:1.35;color:var(--muted)}
+    .tile.primary{grid-column:1/-1;min-height:92px;flex-direction:row;align-items:center;gap:12px;padding:16px 18px;background:linear-gradient(110deg,rgba(139,174,124,.27),rgba(243,210,139,.1));border-color:rgba(243,210,139,.32)}
+    .tile.primary .icon{font-size:31px;margin:0}
+    .tile.primary .copy{min-width:0;flex:1}
+    .tile.primary strong{font-size:15px}
+    .tile.primary small{font-size:11px}
+    .footnote{margin:21px 10px 0;text-align:center;color:rgba(234,244,255,.57);font-size:10px;line-height:1.5}
+    .footer{margin-top:13px;text-align:center;color:rgba(243,210,139,.72);font:italic 13px Georgia,serif}
+    .toast{position:fixed;left:16px;right:16px;bottom:calc(18px + env(safe-area-inset-bottom));z-index:5;max-width:500px;margin:auto;padding:12px 15px;border:1px solid var(--line);border-radius:14px;background:#172b49;color:#fff4db;text-align:center;font-size:12px;box-shadow:0 12px 30px rgba(0,0,0,.3);display:none}
+    @media(max-width:360px){.wrap{padding-left:12px;padding-right:12px}.grid{gap:8px}.tile{padding:12px;min-height:105px}.tile strong{font-size:12px}.character{width:78px;height:78px;font-size:47px}}
+    @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important}}
   </style>
 </head>
 <body>
-  <div class="snow" id="snow"></div>
+  <div class="snow" id="snow" aria-hidden="true"></div>
   <main class="wrap">
-    <header class="hero">
+    <div class="topline">
       <div class="badge">Северная резиденция · 2027</div>
-      <div class="santa">🎅🏻</div>
+      <div class="season">❄️ Зимняя сказка</div>
+    </div>
+
+    <header class="hero">
+      <div class="characters" aria-label="Дед Мороз и Снегурочка">
+        <div class="character">🎅🏻</div>
+        <div class="character snowmaiden">👸🏻</div>
+      </div>
       <h1>Добро пожаловать<br>в сказку</h1>
-      <p class="subtitle">Здесь Дед Мороз хранит добрые истории, готовит поздравления и помогает делиться новогодним волшебством.</p>
+      <p class="subtitle">Дед Мороз и Снегурочка уже ждут тебя. Здесь можно слушать сказки, загадывать желания и разговаривать голосом.</p>
       <div class="countdown"><strong id="days">—</strong><span>до Нового года</span></div>
     </header>
 
-    <div class="section-label">Выбери своё чудо</div>
+    <div class="voice-banner">
+      <div class="mic">🎙️</div>
+      <div><strong>Можно говорить, а не печатать</strong><small>Отправь голосовое в чат Telegram — персонажи распознают речь и ответят текстом и голосом.</small></div>
+    </div>
+
+    <div class="section-label">Главное приключение</div>
     <section class="grid">
-      <button class="tile wide" data-action="predict"><span class="icon">🎁</span><strong>Моё поздравление на 2027 год</strong><small>Личное новогоднее послание от Дедушки Мороза</small></button>
-      <button class="tile" data-action="postcards"><span class="icon">🖼️</span><strong>Мастерская открыток</strong><small>Праздничные картинки и пожелания</small></button>
-      <button class="tile" data-action="story"><span class="icon">📖</span><strong>Зимняя сказка</strong><small>Новая история с добрым финалом</small></button>
-      <button class="tile" data-action="joke"><span class="icon">😂</span><strong>Улыбка дня</strong><small>Шутка от Деда Мороза</small></button>
-      <button class="tile" data-action="daily"><span class="icon">🔔</span><strong>Почта каждый день</strong><small>Утренние послания и голос</small></button>
-      <button class="tile wide" data-action="parents"><span class="icon">💌</span><strong>Особенная почта для родителей</strong><small>Письмо о новогодней мечте и участие в розыгрыше подарка</small></button>
+      <button class="tile primary" data-action="talk">
+        <span class="icon">🎙️</span><span class="copy"><strong>Поговорить с Дедом Морозом</strong><small>Задай вопрос голосом или текстом — получи голосовой ответ</small></span>
+      </button>
+      <button class="tile" data-action="predict"><span class="icon">🎁</span><strong>Предсказание</strong><small>Новогоднее послание</small></button>
+      <button class="tile" data-action="story"><span class="icon">📖</span><strong>Сказка</strong><small>История с добрым финалом</small></button>
+      <button class="tile" data-action="joke"><span class="icon">😂</span><strong>Шутка</strong><small>Улыбка от Деда Мороза</small></button>
+      <button class="tile" data-action="surprise"><span class="icon">🎁</span><strong>Сюрприз дня</strong><small>Маленькое чудо сегодня</small></button>
+      <button class="tile" data-action="postcards"><span class="icon">🖼️</span><strong>Открытка</strong><small>Праздничное поздравление</small></button>
+      <button class="tile" data-action="letter"><span class="icon">💌</span><strong>Письмо Деду Морозу</strong><small>Расскажи о своей мечте</small></button>
+      <button class="tile" data-action="voices"><span class="icon">🎭</span><strong>Голоса героев</strong><small>Выбери Деда Мороза или Снегурочку</small></button>
+      <button class="tile" data-action="daily"><span class="icon">🔔</span><strong>Почта каждый день</strong><small>Утренние послания и аудио</small></button>
+      <button class="tile" data-action="parents"><span class="icon">👨‍👩‍👧</span><strong>Родителям</strong><small>Информация и отдельная почта</small></button>
     </section>
-    <p class="note">Открытки с фотографиями создавайте только с согласия изображённых взрослых. Не отправляйте сюда детские фотографии, адреса или другие личные данные.</p>
-    <div class="footer">С теплом, ваш Дед Мороз ❄️</div>
+
+    <p class="footnote">Голосовые сообщения распознаются и озвучиваются при подключённом голосовом сервисе. Не отправляй пароли, адреса, телефоны и другие личные данные.</p>
+    <div class="footer">С теплом, Дед Мороз и Снегурочка ❄️</div>
   </main>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
   <script>
     const tg = window.Telegram?.WebApp;
-    if (tg) { tg.ready(); tg.expand(); }
+    const toast = document.getElementById('toast');
+    if (tg) {
+      tg.ready();
+      tg.expand();
+      tg.setHeaderColor?.('#101b35');
+      tg.setBackgroundColor?.('#101b35');
+      tg.disableVerticalSwipes?.();
+    }
+
     const now = new Date();
     const target = new Date('2027-01-01T00:00:00+01:00');
     const days = Math.max(0, Math.ceil((target.getTime() - now.getTime()) / 86400000));
@@ -72,31 +136,35 @@
       return 'дней';
     };
     document.getElementById('days').textContent = days + ' ' + plural(days);
+
     const snow = document.getElementById('snow');
-    for(let i=0;i<34;i++){
-      const flake=document.createElement('i');
-      flake.style.left=(Math.random()*100)+'%';
-      flake.style.opacity=(.25+Math.random()*.7).toFixed(2);
-      flake.style.animationDuration=(7+Math.random()*12)+'s';
-      flake.style.animationDelay=(-Math.random()*18)+'s';
-      flake.style.width=flake.style.height=(2+Math.random()*3)+'px';
+    for (let i=0; i<32; i++) {
+      const flake = document.createElement('i');
+      flake.style.left = (Math.random()*100) + '%';
+      flake.style.opacity = (.2 + Math.random()*.7).toFixed(2);
+      flake.style.animationDuration = (8 + Math.random()*13) + 's';
+      flake.style.animationDelay = (-Math.random()*18) + 's';
+      const size = 2 + Math.random()*3;
+      flake.style.width = size + 'px';
+      flake.style.height = size + 'px';
       snow.appendChild(flake);
     }
-    const labels={
-      predict:'Открываю волшебную книгу…',
-      postcards:'Открываю мастерскую открыток…',
-      story:'Ищу новую зимнюю сказку…',
-      joke:'Зову главного эльфа-шутника…',
-      daily:'Настраиваю ежедневную почту…',
-      parents:'Открываю родительскую почту…'
-    };
-    document.querySelectorAll('[data-action]').forEach(btn=>{
-      btn.addEventListener('click',()=>{
-        const action=btn.dataset.action;
-        if(!tg){ alert('Открой это мини-приложение внутри Telegram.'); return; }
+
+    document.querySelectorAll('[data-action]').forEach(button => {
+      button.addEventListener('click', () => {
+        const action = button.dataset.action;
+        if (!tg) {
+          toast.textContent = 'Открой это приложение из Telegram, чтобы перейти в нужный раздел бота.';
+          toast.style.display = 'block';
+          return;
+        }
         tg.HapticFeedback?.impactOccurred('light');
-        tg.sendData(JSON.stringify({action}));
-        btn.querySelector('small').textContent=labels[action]||'Отправлено…';
+        try {
+          tg.sendData(JSON.stringify({action}));
+        } catch (error) {
+          toast.textContent = 'Не удалось передать выбор боту. Закрой приложение и попробуй снова.';
+          toast.style.display = 'block';
+        }
       });
     });
   </script>
