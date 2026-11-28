@@ -1288,6 +1288,23 @@ def invite_keyboard(user_id):
         [InlineKeyboardButton(text="🏠  ГЛАВНОЕ МЕНЮ", callback_data="menu:home")],
     ])
 
+def parents_invite_keyboard(user_id):
+    invitation = (
+        "🎄 Уважаемые родители и опекуны! В резиденции Деда Мороза готовится "
+        "отдельная бесплатная новогодняя акция для взрослых 18+. Можно будет "
+        "написать о своей мечте и указать желаемый подарок; один победитель "
+        "получит подарок из своего письма. Для заявки нужны только город и письмо — "
+        "без адреса, телефона и личных данных ребёнка. Откройте раздел «Родителям» "
+        "в боте, чтобы узнать условия и проверить, открыт ли приём заявок. 🎁"
+    )
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(
+            text="📣  ОТПРАВИТЬ ПРИГЛАШЕНИЕ РОДИТЕЛЯМ",
+            url=share_url(invitation, user_id),
+        )],
+        [InlineKeyboardButton(text="🏠  ГЛАВНОЕ МЕНЮ", callback_data="menu:home")],
+    ])
+
 
 def result_keyboard(user_id, result):
     rows = [
@@ -2020,7 +2037,7 @@ async def menu_parents_info(callback: CallbackQuery, state: FSMContext):
         parse_mode="HTML",
         reply_markup=InlineKeyboardMarkup(inline_keyboard=[
             [InlineKeyboardButton(text="💌 Узнать об акции для родителей", callback_data="menu:parents")],
-            [InlineKeyboardButton(text="📣 Пригласить других родителей", callback_data="menu:invite")],
+            [InlineKeyboardButton(text="📣 Отправить приглашение родителям", callback_data="menu:parents_invite")],
             [InlineKeyboardButton(text="🎙 Поговорить с Дедом Морозом", callback_data="menu:talk")],
             [InlineKeyboardButton(text="🏠 Главное меню", callback_data="menu:home")],
         ]),
@@ -2087,6 +2104,18 @@ async def menu_invite(callback: CallbackQuery, state: FSMContext):
     await callback.answer()
     await remove_inline_keyboard(callback)
     await show_invites(callback.message, callback.from_user.id, state)
+
+
+@dp.callback_query(F.data == "menu:parents_invite")
+async def menu_parents_invite(callback: CallbackQuery):
+    await callback.answer()
+    await callback.message.answer(
+        "📣 <b>ПРИГЛАШЕНИЕ ДЛЯ РОДИТЕЛЕЙ</b>\\n\\n"
+        "Нажмите кнопку ниже, чтобы переслать готовое сообщение родителям и опекунам. "
+        "В приглашении есть ссылка на резиденцию и краткое описание акции. ❤️",
+        parse_mode="HTML",
+        reply_markup=parents_invite_keyboard(callback.from_user.id),
+    )
 
 
 @dp.callback_query(F.data == "menu:voices")
