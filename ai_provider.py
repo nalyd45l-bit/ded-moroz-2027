@@ -22,6 +22,8 @@ GEMINI_API_KEY = (
     os.getenv("GEMINI_API_KEY", "").strip()
     or os.getenv("GOOGLE_API_KEY", "").strip()
     or os.getenv("GOOGLE_GEMINI_API_KEY", "").strip()
+    or os.getenv("GOOGLE_AI_STUDIO_API_KEY", "").strip()
+    or os.getenv("GEMINI_API_TOKEN", "").strip()
 )
 OPENAI_TEXT_MODEL = os.getenv("OPENAI_TEXT_MODEL", "gpt-6.2-astra").strip()
 OPENAI_IMAGE_MODEL = os.getenv("OPENAI_IMAGE_MODEL", "gpt-image-2.6-flare").strip()
@@ -33,7 +35,7 @@ GEMINI_TTS_MODEL = os.getenv("GEMINI_TTS_MODEL", "gemini-3.8-flash-tts").strip()
 GEMINI_TTS_FALLBACK_MODEL = os.getenv(
     "GEMINI_TTS_FALLBACK_MODEL", "gemini-3.8-flash-lite-tts"
 ).strip()
-GEMINI_AUDIO_MODEL = os.getenv("GEMINI_AUDIO_MODEL", "gemini-4-hydrogen").strip()
+GEMINI_AUDIO_MODEL = os.getenv("GEMINI_AUDIO_MODEL", "gemini-3.8-flash").strip() or "gemini-3.8-flash"
 
 _TEXT_CLIENT = None
 _IMAGE_CLIENT = None
@@ -196,7 +198,15 @@ def _generate_gemini_voice_sync(
     voice: str,
     instructions: str,
 ) -> bytes:
-    selected_voice = voice if voice in _GEMINI_VOICES else "Charon"
+    # bot.py maps the character catalogue to OpenAI TTS voice IDs. Restore
+    # their Gemini equivalents so the selected character remains recognisable
+    # when Google is used as the primary or fallback speech provider.
+    gemini_voice_aliases = {
+        "cedar": "Charon", "echo": "Algenib", "sage": "Gacrux",
+        "ash": "Fenrir", "verse": "Puck", "coral": "Aoede",
+        "shimmer": "Leda", "marin": "Zephyr", "ballad": "Sadachbia",
+    }
+    selected_voice = voice if voice in _GEMINI_VOICES else gemini_voice_aliases.get(voice, "Charon")
     errors = []
     models = [GEMINI_TTS_MODEL, GEMINI_TTS_FALLBACK_MODEL]
     for model in dict.fromkeys(name for name in models if name):
