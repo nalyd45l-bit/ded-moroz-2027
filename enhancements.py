@@ -909,12 +909,12 @@ def register_enhancements(dp, bot, db, admin_ids, is_admin):
             return
         winner = result["winner"]
         await message.answer(
-            "🏆 <b>ПОБЕДИТЕЛЬ ВЫБРАН</b>\\n\\n"
-            f"Telegram ID: <code>{winner['user_id']}</code>\\n"
-            f"Ник: @{html.escape(winner['username'] or 'не указан')}\\n"
-            f"Город: {html.escape(winner['city'])}\\n"
-            f"Подарок: {html.escape(winner['wish'])}\\n\\n"
-            f"Уведомлено участников: <b>{result['notified']}</b> • Не доставлено: <b>{result['failed']}</b>\\n\\n"
+            "🏆 <b>ПОБЕДИТЕЛЬ ВЫБРАН</b>\n\n"
+            f"Telegram ID: <code>{winner['user_id']}</code>\n"
+            f"Ник: @{html.escape(winner['username'] or 'не указан')}\n"
+            f"Город: {html.escape(winner['city'])}\n"
+            f"Подарок: {html.escape(winner['wish'])}\n\n"
+            f"Уведомлено участников: <b>{result['notified']}</b> • Не доставлено: <b>{result['failed']}</b>\n\n"
             "Результаты отправлены участникам. Свяжись с победителем для согласования доставки.",
             parse_mode="HTML",
         )
