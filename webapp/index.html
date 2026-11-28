@@ -9,34 +9,21 @@
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <style>
     :root{
-      color-scheme:light;
-      --ink:#24334b;
-      --muted:#75849b;
-      --blue:#6c9fe8;
-      --blue-deep:#477dc9;
-      --ice:#eaf4ff;
-      --gold:#e5c27e;
-      --glass:rgba(255,255,255,.58);
-      --glass-strong:rgba(255,255,255,.78);
-      --stroke:rgba(255,255,255,.88);
-      --shadow:0 16px 42px rgba(100,130,170,.13);
+      color-scheme:light;--ink:#24334b;--muted:#75849b;--blue:#6c9fe8;
+      --blue-deep:#477dc9;--gold:#e5c27e;--glass:rgba(255,255,255,.62);
+      --stroke:rgba(255,255,255,.92);--shadow:0 16px 42px rgba(100,130,170,.13);
     }
     *{box-sizing:border-box}
     html{min-height:100%;background:#f4f8ff}
-    body{
-      margin:0;min-height:100vh;overflow-x:hidden;
+    body{margin:0;min-height:100vh;overflow-x:hidden;color:var(--ink);
       font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
-      color:var(--ink);
-      background:
-        radial-gradient(ellipse at 8% 4%,rgba(190,224,255,.82),transparent 36%),
-        radial-gradient(ellipse at 94% 14%,rgba(255,230,197,.78),transparent 34%),
-        radial-gradient(ellipse at 80% 76%,rgba(208,229,255,.75),transparent 38%),
-        radial-gradient(ellipse at 8% 86%,rgba(231,241,255,.95),transparent 36%),
-        linear-gradient(150deg,#f9fcff 0%,#eef5ff 48%,#fff8ef 100%);
-      background-attachment:fixed;
-    }
-    button{font:inherit;color:inherit}
-    button:focus-visible{outline:3px solid rgba(89,145,224,.55);outline-offset:3px}
+      background:radial-gradient(ellipse at 8% 4%,rgba(190,224,255,.82),transparent 36%),
+      radial-gradient(ellipse at 94% 14%,rgba(255,230,197,.78),transparent 34%),
+      radial-gradient(ellipse at 80% 76%,rgba(208,229,255,.75),transparent 38%),
+      linear-gradient(150deg,#f9fcff 0%,#eef5ff 48%,#fff8ef 100%);background-attachment:fixed}
+    button,input,textarea,select{font:inherit}
+    button{color:inherit}
+    button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid rgba(89,145,224,.5);outline-offset:2px}
     .ambient{position:fixed;inset:0;overflow:hidden;pointer-events:none;z-index:0}
     .orb{position:absolute;border-radius:50%;filter:blur(2px);opacity:.5;animation:float 13s ease-in-out infinite}
     .orb.one{width:190px;height:190px;top:11%;left:-90px;background:radial-gradient(circle at 35% 35%,#fff,rgba(170,213,255,.18) 68%,transparent 72%)}
@@ -46,160 +33,144 @@
     .snow{position:fixed;inset:0;overflow:hidden;pointer-events:none;z-index:1;opacity:.65}
     .snow i{position:absolute;top:-12px;border-radius:50%;background:#fff;box-shadow:0 0 8px rgba(255,255,255,.9);animation:fall linear infinite}
     @keyframes fall{to{transform:translate3d(22px,110vh,0)}}
-    .wrap{
-      position:relative;z-index:2;width:min(100%,600px);margin:0 auto;
-      padding:calc(18px + env(safe-area-inset-top)) 16px calc(112px + env(safe-area-inset-bottom));
-    }
-    .topline{display:flex;justify-content:space-between;align-items:center;gap:12px}
+    .wrap{position:relative;z-index:2;width:min(100%,620px);margin:0 auto;
+      padding:calc(16px + env(safe-area-inset-top)) 15px calc(105px + env(safe-area-inset-bottom))}
+    .topline{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:0 2px 15px}
     .brand{display:flex;align-items:center;gap:10px;min-width:0}
-    .brand-mark{
-      width:42px;height:42px;flex:0 0 42px;display:grid;place-items:center;
-      border:1px solid rgba(255,255,255,.92);border-radius:15px;
-      background:linear-gradient(145deg,rgba(255,255,255,.9),rgba(224,239,255,.58));
-      box-shadow:0 8px 22px rgba(106,145,194,.15),inset 0 1px 0 #fff;font-size:23px;
-    }
+    .brand-mark{width:43px;height:43px;flex:0 0 43px;display:grid;place-items:center;
+      border:1px solid var(--stroke);border-radius:16px;background:linear-gradient(145deg,rgba(255,255,255,.96),rgba(224,239,255,.62));
+      box-shadow:0 8px 22px rgba(106,145,194,.15),inset 0 1px 0 #fff;font-size:24px}
     .brand-copy strong{display:block;font-size:13px;letter-spacing:.01em}
     .brand-copy small{display:block;margin-top:2px;color:var(--muted);font-size:10px}
-    .season-pill{
-      border:1px solid rgba(255,255,255,.92);border-radius:999px;padding:8px 11px;
-      color:#6683a8;font-size:10px;font-weight:800;letter-spacing:.1em;
-      background:rgba(255,255,255,.56);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);
-      box-shadow:0 5px 16px rgba(109,145,190,.09);white-space:nowrap;
-    }
-    .hero{
-      position:relative;isolation:isolate;overflow:hidden;text-align:center;
-      margin-top:17px;padding:24px 18px 19px;border:1px solid var(--stroke);
-      border-radius:30px;background:linear-gradient(135deg,rgba(255,255,255,.82),rgba(255,255,255,.42));
+    .season-pill{border:1px solid var(--stroke);border-radius:999px;padding:8px 11px;color:#6683a8;
+      font-size:10px;font-weight:900;letter-spacing:.1em;background:rgba(255,255,255,.58);
+      backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);box-shadow:0 5px 16px rgba(109,145,190,.09);white-space:nowrap}
+    .glass{border:1px solid var(--stroke);background:linear-gradient(135deg,rgba(255,255,255,.82),rgba(255,255,255,.48));
       backdrop-filter:blur(24px) saturate(155%);-webkit-backdrop-filter:blur(24px) saturate(155%);
-      box-shadow:var(--shadow),inset 0 1px 0 rgba(255,255,255,.98);
-    }
-    .hero:before{
-      content:"";position:absolute;z-index:-1;width:250px;height:250px;top:-125px;right:-90px;
-      border-radius:50%;background:radial-gradient(circle,rgba(255,255,255,.95),rgba(204,228,255,.32) 55%,transparent 72%);
-    }
-    .hero:after{
-      content:"";position:absolute;z-index:-1;width:190px;height:190px;bottom:-120px;left:-65px;
-      border-radius:50%;background:radial-gradient(circle,rgba(255,235,207,.7),transparent 70%);
-    }
-    .characters{display:flex;justify-content:center;align-items:end;gap:12px;margin:2px auto 10px}
-    .character{
-      width:82px;height:82px;display:grid;place-items:center;border:1px solid rgba(255,255,255,.95);
-      border-radius:27px;background:linear-gradient(145deg,rgba(255,255,255,.95),rgba(223,239,255,.62));
-      box-shadow:0 12px 25px rgba(114,151,194,.16),inset 0 1px 0 #fff;font-size:49px;
-    }
-    .character.snowmaiden{width:70px;height:70px;font-size:42px;border-radius:24px;background:linear-gradient(145deg,rgba(255,255,255,.95),rgba(255,234,222,.72))}
-    .eyebrow{margin:12px 0 7px;color:#7190b6;font-size:10px;font-weight:900;letter-spacing:.19em;text-transform:uppercase}
+      box-shadow:var(--shadow),inset 0 1px 0 rgba(255,255,255,.98)}
+    .hero{position:relative;isolation:isolate;overflow:hidden;text-align:center;padding:23px 17px 19px;border-radius:30px}
+    .hero:before{content:"";position:absolute;z-index:-1;width:250px;height:250px;top:-125px;right:-90px;border-radius:50%;
+      background:radial-gradient(circle,rgba(255,255,255,.95),rgba(204,228,255,.32) 55%,transparent 72%)}
+    .characters{display:flex;justify-content:center;align-items:end;gap:12px;margin:0 auto 10px}
+    .character{width:76px;height:76px;display:grid;place-items:center;border:1px solid var(--stroke);border-radius:26px;
+      background:linear-gradient(145deg,rgba(255,255,255,.95),rgba(223,239,255,.62));
+      box-shadow:0 12px 25px rgba(114,151,194,.16),inset 0 1px 0 #fff;font-size:46px}
+    .character.snowmaiden{width:65px;height:65px;font-size:39px;border-radius:23px;background:linear-gradient(145deg,rgba(255,255,255,.95),rgba(255,234,222,.72))}
+    .eyebrow{margin:10px 0 7px;color:#7190b6;font-size:10px;font-weight:900;letter-spacing:.19em;text-transform:uppercase}
     h1{margin:0;color:#2c405c;font:700 clamp(29px,7.7vw,39px)/1.04 Georgia,serif;letter-spacing:-.035em}
-    .subtitle{max-width:390px;margin:10px auto 0;color:#718098;font-size:12px;line-height:1.55}
-    .countdown{
-      display:flex;align-items:center;justify-content:center;gap:10px;max-width:300px;
-      margin:17px auto 0;padding:10px 15px;border:1px solid rgba(255,255,255,.95);
-      border-radius:18px;background:rgba(255,255,255,.58);box-shadow:inset 0 1px 0 #fff,0 6px 16px rgba(107,145,190,.08);
-    }
-    .countdown .star{font-size:20px}
-    .countdown strong{display:block;color:#527db4;font:700 22px Georgia,serif}
-    .countdown span{display:block;margin-top:2px;color:#8a98ab;font-size:9px;font-weight:800;letter-spacing:.12em;text-transform:uppercase}
-    .voice-card{
-      position:relative;display:flex;align-items:center;gap:13px;margin:14px 0 21px;padding:15px;
-      border:1px solid rgba(255,255,255,.95);border-radius:23px;
-      background:linear-gradient(110deg,rgba(255,255,255,.82),rgba(229,241,255,.58));
-      backdrop-filter:blur(22px);-webkit-backdrop-filter:blur(22px);
-      box-shadow:0 12px 30px rgba(104,143,190,.12),inset 0 1px 0 #fff;
-    }
-    .voice-orb{
-      width:48px;height:48px;flex:0 0 48px;display:grid;place-items:center;border-radius:17px;
-      color:#fff;font-size:23px;background:linear-gradient(145deg,#8fc2f7,#6698df);
-      box-shadow:0 7px 18px rgba(89,145,218,.35),inset 0 1px 0 rgba(255,255,255,.65);
-    }
-    .voice-copy{min-width:0;flex:1}
-    .voice-copy strong{display:block;color:#36577f;font-size:13px}
-    .voice-copy small{display:block;margin-top:4px;color:#7a8ba3;font-size:10px;line-height:1.45}
-    .voice-arrow{color:#7ea8db;font-size:20px}
-    .section-head{display:flex;align-items:center;justify-content:space-between;margin:20px 4px 11px}
+    .subtitle{max-width:400px;margin:10px auto 0;color:#718098;font-size:12px;line-height:1.55}
+    .countdown{display:flex;align-items:center;justify-content:center;gap:10px;max-width:290px;margin:16px auto 0;padding:9px 14px;
+      border:1px solid var(--stroke);border-radius:18px;background:rgba(255,255,255,.58);
+      box-shadow:inset 0 1px 0 #fff,0 6px 16px rgba(107,145,190,.08)}
+    .countdown .star{font-size:19px}.countdown strong{display:block;color:#527db4;font:700 21px Georgia,serif}
+    .countdown span:last-child{display:block;margin-top:2px;color:#8a98ab;font-size:9px;font-weight:800;letter-spacing:.12em;text-transform:uppercase}
+    .section-head{display:flex;align-items:center;justify-content:space-between;margin:21px 4px 11px}
     .section-label{color:#6e87a7;font-size:10px;font-weight:900;letter-spacing:.17em;text-transform:uppercase}
     .section-note{color:#9aa8b9;font-size:10px}
     .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
-    .tile{
-      position:relative;isolation:isolate;overflow:hidden;min-width:0;min-height:116px;
-      display:flex;flex-direction:column;justify-content:space-between;text-align:left;
-      padding:14px;border:1px solid rgba(255,255,255,.95);border-radius:22px;
-      background:linear-gradient(145deg,rgba(255,255,255,.82),rgba(255,255,255,.45));
+    .tile{position:relative;isolation:isolate;overflow:hidden;min-width:0;min-height:117px;display:flex;flex-direction:column;
+      justify-content:space-between;text-align:left;padding:14px;border:1px solid var(--stroke);border-radius:22px;
+      background:linear-gradient(145deg,rgba(255,255,255,.84),rgba(255,255,255,.47));
       backdrop-filter:blur(20px) saturate(150%);-webkit-backdrop-filter:blur(20px) saturate(150%);
       box-shadow:0 10px 24px rgba(105,143,187,.11),inset 0 1px 0 rgba(255,255,255,.98);
-      transition:transform .18s ease,box-shadow .18s ease,border-color .18s ease;
-      overflow-wrap:anywhere;cursor:pointer;
-    }
-    .tile:before{
-      content:"";position:absolute;z-index:-1;width:115px;height:115px;right:-52px;top:-58px;
-      border-radius:50%;background:radial-gradient(circle,rgba(255,255,255,.95),rgba(197,224,255,.26) 62%,transparent 72%);
-    }
-    .tile:after{
-      content:"";position:absolute;z-index:-1;inset:auto 12px 0;height:2px;border-radius:10px;
-      background:linear-gradient(90deg,transparent,rgba(116,172,236,.42),rgba(255,224,177,.55),transparent);
-      opacity:.8;
-    }
+      transition:transform .18s ease,box-shadow .18s ease;cursor:pointer}
+    .tile:before{content:"";position:absolute;z-index:-1;width:115px;height:115px;right:-52px;top:-58px;border-radius:50%;
+      background:radial-gradient(circle,rgba(255,255,255,.95),rgba(197,224,255,.26) 62%,transparent 72%)}
     .tile:active{transform:scale(.975);box-shadow:0 5px 14px rgba(105,143,187,.13),inset 0 1px 0 #fff}
-    .tile .icon{
-      width:42px;height:42px;display:grid;place-items:center;margin-bottom:12px;
-      border:1px solid rgba(255,255,255,.95);border-radius:15px;
-      background:linear-gradient(145deg,rgba(255,255,255,.98),rgba(225,239,255,.66));
-      box-shadow:0 6px 14px rgba(111,150,194,.12),inset 0 1px 0 #fff;font-size:23px;
-    }
+    .tile .icon{width:42px;height:42px;display:grid;place-items:center;margin-bottom:12px;border:1px solid var(--stroke);
+      border-radius:15px;background:linear-gradient(145deg,rgba(255,255,255,.98),rgba(225,239,255,.66));
+      box-shadow:0 6px 14px rgba(111,150,194,.12),inset 0 1px 0 #fff;font-size:23px}
     .tile strong{display:block;color:#334b69;font-size:13px;line-height:1.25}
     .tile small{display:block;margin-top:5px;color:#8291a6;font-size:10px;line-height:1.4}
-    .tile.primary{
-      grid-column:1/-1;min-height:93px;flex-direction:row;align-items:center;gap:13px;padding:15px 17px;
-      background:linear-gradient(110deg,rgba(255,255,255,.88),rgba(218,237,255,.66));
-      border-color:rgba(255,255,255,.98);box-shadow:0 13px 28px rgba(92,143,207,.17),inset 0 1px 0 #fff;
-    }
-    .tile.primary .icon{
-      width:54px;height:54px;flex:0 0 54px;margin:0;border-radius:19px;font-size:29px;
-      background:linear-gradient(145deg,#a9d2fa,#79a9e8);box-shadow:0 8px 19px rgba(89,145,218,.3),inset 0 1px 0 rgba(255,255,255,.75);
-    }
-    .tile.primary .copy{min-width:0;flex:1}
-    .tile.primary strong{font-size:15px;color:#2f5078}
-    .tile.primary small{font-size:11px}
+    .tile.primary{grid-column:1/-1;min-height:91px;flex-direction:row;align-items:center;gap:13px;padding:15px 17px;
+      background:linear-gradient(110deg,rgba(255,255,255,.9),rgba(218,237,255,.68));box-shadow:0 13px 28px rgba(92,143,207,.17),inset 0 1px 0 #fff}
+    .tile.primary .icon{width:53px;height:53px;flex:0 0 53px;margin:0;border-radius:19px;font-size:28px;
+      background:linear-gradient(145deg,#a9d2fa,#79a9e8);box-shadow:0 8px 19px rgba(89,145,218,.3),inset 0 1px 0 rgba(255,255,255,.75)}
+    .tile.primary .copy{min-width:0;flex:1}.tile.primary strong{font-size:15px;color:#2f5078}.tile.primary small{font-size:11px}
     .tile.primary .arrow{color:#7da9df;font-size:23px}
     .tile.warm .icon{background:linear-gradient(145deg,#fff8eb,#ffebd4)}
     .tile.mint .icon{background:linear-gradient(145deg,#f0fff8,#d9f4e9)}
     .tile.lilac .icon{background:linear-gradient(145deg,#faf5ff,#e9e1ff)}
-    .disclaimer{margin:19px 10px 0;text-align:center;color:#91a0b4;font-size:10px;line-height:1.55}
-    .signature{margin:10px 10px 0;text-align:center;color:#a38b67;font:italic 13px Georgia,serif}
-    .bottom-nav{
-      position:fixed;z-index:10;left:12px;right:12px;bottom:calc(10px + env(safe-area-inset-bottom));
-      width:min(576px,calc(100% - 24px));margin:0 auto;padding:7px;
-      display:grid;grid-template-columns:repeat(3,1fr);gap:5px;
-      border:1px solid rgba(255,255,255,.96);border-radius:23px;
-      background:rgba(255,255,255,.78);backdrop-filter:blur(26px) saturate(170%);-webkit-backdrop-filter:blur(26px) saturate(170%);
-      box-shadow:0 12px 35px rgba(89,124,167,.18),inset 0 1px 0 #fff;
-    }
-    .nav-btn{
-      min-height:49px;border:0;border-radius:16px;background:transparent;
-      display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;
-      color:#8292a8;font-size:9px;font-weight:800;cursor:pointer;transition:background .16s,color .16s;
-    }
+    .disclaimer,.signature{margin:17px 10px 0;text-align:center;color:#91a0b4;font-size:10px;line-height:1.55}
+    .signature{margin-top:8px;color:#a38b67;font:italic 13px Georgia,serif}
+    .screen{display:none;min-height:60vh;padding-bottom:12px}
+    .screen-head{display:flex;align-items:center;gap:10px;margin:4px 2px 14px}
+    .back{width:40px;height:40px;border:1px solid var(--stroke);border-radius:14px;background:rgba(255,255,255,.72);
+      box-shadow:0 6px 16px rgba(100,130,170,.1);font-size:21px;cursor:pointer}
+    .screen-title{min-width:0;flex:1}.screen-title strong{display:block;font:700 22px Georgia,serif;color:#304765}
+    .screen-title small{display:block;margin-top:3px;color:#8796aa;font-size:10px}
+    .panel{padding:16px;border:1px solid var(--stroke);border-radius:23px;background:rgba(255,255,255,.65);
+      backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);box-shadow:0 10px 26px rgba(105,143,187,.1),inset 0 1px 0 #fff;margin-bottom:11px}
+    .panel h3{margin:0 0 8px;font-size:14px;color:#3a5678}
+    .hint{color:#8493a8;font-size:11px;line-height:1.55;margin:5px 0 12px}
+    .field{display:block;width:100%;border:1px solid rgba(177,199,225,.55);border-radius:15px;background:rgba(255,255,255,.83);
+      padding:12px 13px;color:#2c405c;font-size:13px;outline:none;resize:vertical;min-height:46px}
+    textarea.field{min-height:100px;line-height:1.5}
+    .field::placeholder{color:#a1adbd}
+    .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+    .choice{border:1px solid rgba(177,199,225,.65);border-radius:999px;padding:8px 12px;background:rgba(255,255,255,.7);
+      color:#71839c;font-size:11px;font-weight:800;cursor:pointer}
+    .choice.active{border-color:rgba(104,158,224,.7);background:linear-gradient(135deg,#e8f3ff,#fff);color:#477fc4;box-shadow:0 5px 14px rgba(104,158,224,.12)}
+    .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border:0;border-radius:15px;
+      padding:12px 16px;background:linear-gradient(135deg,#82b6ef,#6598dc);color:white;font-size:12px;font-weight:900;
+      box-shadow:0 8px 18px rgba(89,145,218,.25);cursor:pointer}
+    .btn:disabled{opacity:.55;cursor:wait;box-shadow:none}
+    .btn.secondary{background:rgba(255,255,255,.78);border:1px solid var(--stroke);color:#6284ae;box-shadow:0 5px 14px rgba(100,130,170,.1)}
+    .btn.full{width:100%;margin-top:10px}
+    .result{margin-top:13px;padding:14px;border:1px solid rgba(255,255,255,.95);border-radius:18px;background:rgba(255,255,255,.76);
+      color:#3d526e;font-size:13px;line-height:1.65;white-space:pre-wrap;overflow-wrap:anywhere;box-shadow:inset 0 1px 0 #fff}
+    .result:empty{display:none}
+    .media-result{margin-top:12px}.media-result img,.media-result video{display:block;width:100%;max-height:65vh;object-fit:contain;
+      border-radius:17px;border:1px solid var(--stroke);background:#edf4fd;box-shadow:0 8px 20px rgba(100,130,170,.12)}
+    .media-result audio{width:100%;margin-top:10px}
+    .chat-list{display:flex;flex-direction:column;gap:9px;max-height:48vh;overflow:auto;padding:2px 1px 10px}
+    .bubble{max-width:88%;padding:11px 13px;border:1px solid rgba(255,255,255,.96);border-radius:17px;
+      background:rgba(255,255,255,.82);color:#435a77;font-size:12px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere;
+      box-shadow:0 5px 13px rgba(100,130,170,.08)}
+    .bubble.user{align-self:flex-end;background:linear-gradient(135deg,rgba(226,241,255,.94),rgba(255,255,255,.82));color:#365a83}
+    .bubble.assistant{align-self:flex-start}
+    .bubble audio{display:block;width:100%;max-width:250px;margin-top:8px}
+    .chat-compose{display:flex;gap:7px;align-items:end;margin-top:10px}
+    .chat-compose textarea{min-height:43px;max-height:110px;flex:1}
+    .mic{width:44px;height:44px;flex:0 0 44px;border:1px solid var(--stroke);border-radius:15px;background:rgba(255,255,255,.82);
+      color:#6294d1;font-size:19px;box-shadow:0 5px 14px rgba(100,130,170,.1);cursor:pointer}
+    .mic.recording{background:#fff0f0;color:#cf6666;border-color:#ffd2d2;animation:pulse 1s infinite}
+    @keyframes pulse{50%{transform:scale(1.06)}}
+    .status{color:#8293aa;font-size:10px;line-height:1.5;margin-top:8px;min-height:14px}
+    .voice-option{display:flex;align-items:center;gap:10px;padding:11px;border:1px solid var(--stroke);border-radius:17px;
+      background:rgba(255,255,255,.66);margin:8px 0;box-shadow:0 5px 13px rgba(100,130,170,.06)}
+    .voice-option .voice-icon{width:39px;height:39px;display:grid;place-items:center;border-radius:14px;background:#edf5ff;font-size:20px}
+    .voice-option .voice-info{flex:1;min-width:0}.voice-option strong{display:block;font-size:12px;color:#3c5677}
+    .voice-option small{display:block;color:#8a98ab;font-size:10px;margin-top:3px}
+    .voice-option .choice{padding:7px 10px}
+    .stat-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
+    .stat{padding:13px;border:1px solid var(--stroke);border-radius:17px;background:rgba(255,255,255,.72)}
+    .stat strong{display:block;font:700 22px Georgia,serif;color:#4f7fb9}.stat small{display:block;color:#8998ab;font-size:10px;margin-top:4px}
+    .checkline{display:flex;gap:9px;align-items:flex-start;color:#71829a;font-size:11px;line-height:1.5;margin:12px 0}
+    .checkline input{margin-top:2px;accent-color:#6799d8}
+    .bottom-nav{position:fixed;z-index:10;left:12px;right:12px;bottom:calc(10px + env(safe-area-inset-bottom));
+      width:min(590px,calc(100% - 24px));margin:0 auto;padding:7px;display:grid;grid-template-columns:repeat(3,1fr);gap:5px;
+      border:1px solid rgba(255,255,255,.96);border-radius:23px;background:rgba(255,255,255,.8);
+      backdrop-filter:blur(26px) saturate(170%);-webkit-backdrop-filter:blur(26px) saturate(170%);
+      box-shadow:0 12px 35px rgba(89,124,167,.18),inset 0 1px 0 #fff}
+    .nav-btn{min-height:48px;border:0;border-radius:16px;background:transparent;display:flex;flex-direction:column;
+      align-items:center;justify-content:center;gap:3px;color:#8292a8;font-size:9px;font-weight:800;cursor:pointer}
     .nav-btn span:first-child{font-size:18px;line-height:1}
-    .nav-btn.active{color:#477fc4;background:linear-gradient(145deg,rgba(220,238,255,.92),rgba(255,255,255,.7));box-shadow:inset 0 1px 0 #fff,0 4px 12px rgba(99,150,210,.12)}
-    .toast{
-      position:fixed;left:16px;right:16px;bottom:calc(82px + env(safe-area-inset-bottom));z-index:20;
-      max-width:500px;margin:auto;padding:12px 15px;border:1px solid rgba(255,255,255,.96);
-      border-radius:16px;background:rgba(255,255,255,.9);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);
-      color:#38516f;text-align:center;font-size:12px;line-height:1.4;box-shadow:0 10px 28px rgba(80,115,158,.18);display:none;
-    }
-    @media(max-width:360px){
-      .wrap{padding-left:12px;padding-right:12px}.grid{gap:8px}.tile{padding:12px;min-height:108px}
-      .tile strong{font-size:12px}.hero{padding-left:13px;padding-right:13px}
-      .character{width:74px;height:74px;font-size:44px}
-    }
-    @media(prefers-reduced-motion:reduce){
-      *,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}
-    }
+    .nav-btn.active{color:#477fc4;background:linear-gradient(145deg,rgba(220,238,255,.92),rgba(255,255,255,.7));
+      box-shadow:inset 0 1px 0 #fff,0 4px 12px rgba(99,150,210,.12)}
+    .toast{position:fixed;left:16px;right:16px;bottom:calc(82px + env(safe-area-inset-bottom));z-index:20;max-width:500px;margin:auto;
+      padding:12px 15px;border:1px solid rgba(255,255,255,.96);border-radius:16px;background:rgba(255,255,255,.93);
+      backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);color:#38516f;text-align:center;font-size:12px;line-height:1.4;
+      box-shadow:0 10px 28px rgba(80,115,158,.18);display:none}
+    .loading{display:inline-block;width:14px;height:14px;border:2px solid rgba(255,255,255,.5);border-top-color:white;border-radius:50%;animation:spin .8s linear infinite}
+    @keyframes spin{to{transform:rotate(360deg)}}
+    @media(max-width:360px){.wrap{padding-left:12px;padding-right:12px}.grid{gap:8px}.tile{padding:12px;min-height:108px}
+      .tile strong{font-size:12px}.hero{padding-left:13px;padding-right:13px}}
+    @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
   </style>
 </head>
 <body>
-  <div class="ambient" aria-hidden="true">
-    <i class="orb one"></i><i class="orb two"></i><i class="orb three"></i>
-  </div>
+  <div class="ambient" aria-hidden="true"><i class="orb one"></i><i class="orb two"></i><i class="orb three"></i></div>
   <div class="snow" id="snow" aria-hidden="true"></div>
 
   <main class="wrap">
@@ -211,139 +182,364 @@
       <div class="season-pill">❄️ 2027</div>
     </div>
 
-    <header class="hero">
-      <div class="characters" aria-label="Дед Мороз и Снегурочка">
-        <div class="character">🎅🏻</div>
-        <div class="character snowmaiden">👸🏻</div>
-      </div>
-      <p class="eyebrow">Северная резиденция приглашает</p>
-      <h1>Добро пожаловать<br>в сказку</h1>
-      <p class="subtitle">Загадывай желания, создавай открытки и слушай добрые истории. Дед Мороз и Снегурочка уже ждут тебя!</p>
-      <div class="countdown">
-        <span class="star">✨</span>
-        <div><strong id="days">—</strong><span>до Нового года</span></div>
-        <span class="star">❄️</span>
-      </div>
-    </header>
+    <section id="home">
+      <header class="hero glass">
+        <div class="characters"><div class="character">🎅🏻</div><div class="character snowmaiden">👸🏻</div></div>
+        <p class="eyebrow">Северная резиденция приглашает</p>
+        <h1>Добро пожаловать<br>в сказку</h1>
+        <p class="subtitle">Загадывай желания, создавай открытки и видео, слушай истории и разговаривай с Дедом Морозом. Мы уже ждём тебя!</p>
+        <div class="countdown"><span class="star">✨</span><div><strong id="days">—</strong><span>до Нового года</span></div><span class="star">❄️</span></div>
+      </header>
 
-    <button class="voice-card" data-action="talk">
-      <span class="voice-orb">🎙️</span>
-      <span class="voice-copy"><strong>Поговорить голосом</strong><small>Отправь голосовое в чат — Дед Мороз распознает речь и ответит голосом. Можно и написать сообщение.</small></span>
-      <span class="voice-arrow">›</span>
-    </button>
-
-    <div class="section-head">
-      <span class="section-label">Волшебные возможности</span>
-      <span class="section-note">Выбери приключение</span>
-    </div>
-
-    <section class="grid" aria-label="Разделы резиденции">
-      <button class="tile primary" data-action="talk">
-        <span class="icon">🎙️</span>
-        <span class="copy"><strong>Разговор с Дедом Морозом</strong><small>Спроси о чём угодно — получи ответ голосом</small></span>
-        <span class="arrow">›</span>
-      </button>
-
-      <button class="tile warm" data-action="predict"><span class="icon">🎁</span><strong>Предсказание</strong><small>Послание на 2027 год</small></button>
-      <button class="tile" data-action="postcards"><span class="icon">🖼️</span><strong>Новогодняя открытка</strong><small>Создай праздничное поздравление</small></button>
-      <button class="tile lilac" data-action="story"><span class="icon">📖</span><strong>Сказка</strong><small>Добрая история с финалом</small></button>
-      <button class="tile warm" data-action="joke"><span class="icon">😂</span><strong>Шутка</strong><small>Улыбка от Деда Мороза</small></button>
-      <button class="tile mint" data-action="surprise"><span class="icon">🎁</span><strong>Сюрприз дня</strong><small>Маленькое чудо сегодня</small></button>
-      <button class="tile" data-action="letter"><span class="icon">💌</span><strong>Письмо Деду Морозу</strong><small>Расскажи о своей мечте</small></button>
-      <button class="tile lilac" data-action="voices"><span class="icon">🎭</span><strong>Голоса героев</strong><small>Выбери любимый голос</small></button>
-      <button class="tile mint" data-action="daily"><span class="icon">🔔</span><strong>Почта каждый день</strong><small>Утренние послания и аудио</small></button>
-      <button class="tile warm" data-action="parents"><span class="icon">👨‍👩‍👧</span><strong>Родителям</strong><small>Информация и отдельная почта</small></button>
+      <div class="section-head"><span class="section-label">Волшебные возможности</span><span class="section-note">Выбери приключение</span></div>
+      <section class="grid" aria-label="Разделы резиденции">
+        <button class="tile primary" data-open="talk"><span class="icon">🎙️</span><span class="copy"><strong>Разговор с Дедом Морозом</strong><small>Пиши или говори — получай голосовой ответ</small></span><span class="arrow">›</span></button>
+        <button class="tile warm" data-open="predict"><span class="icon">🎁</span><strong>Предсказание</strong><small>Доброе послание на 2027 год</small></button>
+        <button class="tile" data-open="postcard"><span class="icon">🖼️</span><strong>AI-открытка</strong><small>Создай праздничную картинку</small></button>
+        <button class="tile lilac" data-open="video"><span class="icon">🎬</span><strong>Видеопоздравление</strong><small>Картинка оживёт под голос Деда Мороза</small></button>
+        <button class="tile" data-open="story"><span class="icon">📖</span><strong>Сказка</strong><small>Добрая зимняя история</small></button>
+        <button class="tile warm" data-open="joke"><span class="icon">😂</span><strong>Шутка</strong><small>Улыбка от Деда Мороза</small></button>
+        <button class="tile mint" data-open="surprise"><span class="icon">🎁</span><strong>Сюрприз дня</strong><small>Маленькое чудо сегодня</small></button>
+        <button class="tile" data-open="letter"><span class="icon">💌</span><strong>Письмо Деду Морозу</strong><small>Расскажи о своей мечте</small></button>
+        <button class="tile lilac" data-open="voices"><span class="icon">🎭</span><strong>Голоса героев</strong><small>Выбери голос и послушай пробу</small></button>
+        <button class="tile mint" data-open="daily"><span class="icon">🔔</span><strong>Почта каждый день</strong><small>Утренние послания и аудио</small></button>
+        <button class="tile warm" data-open="parents"><span class="icon">👨‍👩‍👧</span><strong>Родителям</strong><small>Правила и участие в акции</small></button>
+      </section>
+      <p class="disclaimer">Голоса и изображения создаются искусственным интеллектом. Не отправляй пароли, адреса, телефоны и другие личные данные.</p>
+      <p class="signature">С теплом, Дед Мороз и Снегурочка ❄️</p>
     </section>
 
-    <p class="disclaimer">Голосовые сообщения обрабатываются подключённым голосовым сервисом. Не отправляй пароли, адреса и другие личные данные.</p>
-    <p class="signature">С теплом, Дед Мороз и Снегурочка ❄️</p>
+    <section class="screen" id="screen" aria-live="polite"></section>
   </main>
 
   <nav class="bottom-nav" aria-label="Нижняя навигация">
-    <button class="nav-btn active" type="button" data-home><span>🏠</span><span>Главная</span></button>
-    <button class="nav-btn" type="button" data-action="history"><span>📚</span><span>История</span></button>
-    <button class="nav-btn" type="button" data-action="profile"><span>👤</span><span>Профиль</span></button>
+    <button class="nav-btn active" type="button" data-nav="home"><span>🏠</span><span>Главная</span></button>
+    <button class="nav-btn" type="button" data-nav="history"><span>📚</span><span>История</span></button>
+    <button class="nav-btn" type="button" data-nav="profile"><span>👤</span><span>Профиль</span></button>
   </nav>
-
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <script>
     const tg = window.Telegram && window.Telegram.WebApp;
-    const toast = document.getElementById('toast');
+    const initData = tg && tg.initData ? tg.initData : "";
+    const toast = document.getElementById("toast");
+    const home = document.getElementById("home");
+    const screen = document.getElementById("screen");
+    let appData = null;
+    let currentScreen = "home";
+    let selectedMode = "adult";
+    let selectedStyle = "classic";
+    let mediaRecorder = null;
+    let mediaStream = null;
+    let recordedChunks = [];
+    let recording = false;
 
     if (tg) {
-      tg.ready();
-      tg.expand();
-      tg.setHeaderColor && tg.setHeaderColor('#f4f8ff');
-      tg.setBackgroundColor && tg.setBackgroundColor('#f4f8ff');
-      tg.setBottomBarColor && tg.setBottomBarColor('#f4f8ff');
+      tg.ready(); tg.expand();
+      tg.setHeaderColor && tg.setHeaderColor("#f4f8ff");
+      tg.setBackgroundColor && tg.setBackgroundColor("#f4f8ff");
+      tg.setBottomBarColor && tg.setBottomBarColor("#f4f8ff");
       tg.disableVerticalSwipes && tg.disableVerticalSwipes();
+      if (tg.BackButton) tg.BackButton.onClick(goHome);
     }
 
     const now = new Date();
-    const target = new Date('2027-01-01T00:00:00+01:00');
-    const days = Math.max(0, Math.ceil((target.getTime() - now.getTime()) / 86400000));
-    const plural = function(n) {
-      const x = Math.abs(n) % 100, y = x % 10;
-      if (x > 10 && x < 20) return 'дней';
-      if (y > 1 && y < 5) return 'дня';
-      if (y === 1) return 'день';
-      return 'дней';
-    };
-    document.getElementById('days').textContent = days + ' ' + plural(days);
+    const target = new Date("2027-01-01T00:00:00");
+    const days = Math.max(0, Math.ceil((target.getTime()-now.getTime())/86400000));
+    const plural = n => {const x=Math.abs(n)%100,y=x%10;if(x>10&&x<20)return "дней";if(y>1&&y<5)return "дня";if(y===1)return "день";return "дней";};
+    document.getElementById("days").textContent = days+" "+plural(days);
 
-    const snow = document.getElementById('snow');
-    for (let i=0; i<24; i++) {
-      const flake = document.createElement('i');
-      flake.style.left = (Math.random()*100) + '%';
-      flake.style.opacity = (.18 + Math.random()*.55).toFixed(2);
-      flake.style.animationDuration = (10 + Math.random()*14) + 's';
-      flake.style.animationDelay = (-Math.random()*20) + 's';
-      const size = 2 + Math.random()*3;
-      flake.style.width = size + 'px';
-      flake.style.height = size + 'px';
-      snow.appendChild(flake);
+    const snow = document.getElementById("snow");
+    for(let i=0;i<24;i++){const f=document.createElement("i");f.style.left=(Math.random()*100)+"%";f.style.opacity=(.18+Math.random()*.55).toFixed(2);
+      f.style.animationDuration=(10+Math.random()*14)+"s";f.style.animationDelay=(-Math.random()*20)+"s";const z=2+Math.random()*3;f.style.width=z+"px";f.style.height=z+"px";snow.appendChild(f);}
+
+    function showToast(message){toast.textContent=message;toast.style.display="block";clearTimeout(showToast.timer);showToast.timer=setTimeout(()=>toast.style.display="none",3600);}
+    function esc(value){return String(value??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
+    async function api(path,payload={}){
+      if(!initData) throw new Error("Открой резиденцию через кнопку Open в Telegram, чтобы функции работали.");
+      let response;
+      try{response=await fetch("/api/"+path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initData,...payload})});}
+      catch(e){throw new Error("Не удалось связаться с сервером резиденции. Проверь Railway и попробуй снова.");}
+      let data={};try{data=await response.json();}catch(e){}
+      if(!response.ok||!data.ok)throw new Error(data.error||"Сервис временно недоступен.");
+      return data;
+    }
+    function setBusy(button,busy,label="Готовим волшебство…"){
+      if(!button)return;
+      if(busy){button.dataset.oldText=button.textContent;button.disabled=true;button.innerHTML='<span class="loading"></span> '+esc(label);}
+      else{button.disabled=false;button.textContent=button.dataset.oldText||"Готово";}
+    }
+    function audioHtml(audio){return audio?'<audio controls preload="none" src="data:audio/mpeg;base64,'+audio+'"></audio>':"";}
+    function showResult(container,text,audio){container.innerHTML='<div class="result">'+esc(text)+'</div>'+ (audio?'<div class="media-result">'+audioHtml(audio)+'</div>':"");}
+    function updateNav(active){
+      document.querySelectorAll(".nav-btn").forEach(b=>b.classList.toggle("active",b.dataset.nav===active));
+    }
+    function goHome(){
+      stopRecording();
+      currentScreen="home";home.style.display="block";screen.style.display="none";
+      updateNav("home");if(tg&&tg.BackButton)tg.BackButton.hide();
+      window.scrollTo({top:0,behavior:"smooth"});
+    }
+    function setScreen(title,subtitle,body){
+      home.style.display="none";screen.style.display="block";
+      screen.innerHTML='<div class="screen-head"><button class="back" id="back" aria-label="Назад">‹</button><div class="screen-title"><strong>'+esc(title)+'</strong><small>'+esc(subtitle||"Резиденция Деда Мороза · 2027")+'</small></div></div>'+body;
+      document.getElementById("back").addEventListener("click",goHome);
+      if(tg&&tg.BackButton)tg.BackButton.show();
+      window.scrollTo({top:0,behavior:"smooth"});
+    }
+    function buttonAction(action){openScreen(action);}
+    async function openScreen(action){
+      currentScreen=action;updateNav("");
+      if(tg&&tg.HapticFeedback)tg.HapticFeedback.impactOccurred("light");
+      if(action==="talk"){renderTalk();return;}
+      if(action==="predict"){renderPredict();return;}
+      if(action==="postcard"){renderPostcard();return;}
+      if(action==="video"){renderVideo();return;}
+      if(action==="story"||action==="joke"){renderFun(action);return;}
+      if(action==="surprise"){renderSurprise();return;}
+      if(action==="letter"){renderLetter();return;}
+      if(action==="voices"){renderVoices();return;}
+      if(action==="daily"){renderDaily();return;}
+      if(action==="parents"){renderParents();return;}
+      if(action==="history"){renderHistory();return;}
+      if(action==="profile"){renderProfile();return;}
+      goHome();
     }
 
-    function showToast(message) {
-      toast.textContent = message;
-      toast.style.display = 'block';
-      clearTimeout(showToast.timer);
-      showToast.timer = setTimeout(function(){ toast.style.display = 'none'; }, 3200);
+    function renderTalk(){
+      const history=(appData&&appData.talk_history)||[];
+      let bubbles=history.map(m=>'<div class="bubble '+(m.role==="user"?"user":"assistant")+'">'+esc(m.content)+'</div>').join("");
+      if(!bubbles)bubbles='<div class="hint">Хо-хо-хо! Напиши мне или нажми на микрофон, чтобы записать голосовое сообщение.</div>';
+      setScreen("Разговор с Дедом Морозом","Пиши или говори — я отвечу голосом",
+        '<div class="panel"><div class="chat-list" id="chat-list">'+bubbles+'</div>'+
+        '<div class="chat-compose"><textarea class="field" id="chat-text" rows="1" placeholder="Напиши сообщение…"></textarea>'+
+        '<button class="mic" id="mic" title="Записать голосовое">🎙️</button><button class="btn" id="chat-send">➤</button></div>'+
+        '<div class="status" id="chat-status">Голосовые записи распознаются через подключённый OpenAI или Gemini API.</div></div>');
+      const list=document.getElementById("chat-list");list.scrollTop=list.scrollHeight;
+      document.getElementById("chat-send").addEventListener("click",()=>sendChatText());
+      document.getElementById("chat-text").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();sendChatText();}});
+      document.getElementById("mic").addEventListener("click",toggleRecording);
+    }
+    function appendBubble(role,text,audio){
+      const list=document.getElementById("chat-list");if(!list)return;
+      const el=document.createElement("div");el.className="bubble "+(role==="user"?"user":"assistant");
+      el.textContent=text;
+      if(audio){const player=document.createElement("audio");player.controls=true;player.preload="none";player.src="data:audio/mpeg;base64,"+audio;el.appendChild(player);}
+      list.appendChild(el);list.scrollTop=list.scrollHeight;
+    }
+    async function sendChatText(){
+      const field=document.getElementById("chat-text");const text=field.value.trim();if(!text)return;
+      field.value="";await sendChat({text});
+    }
+    async function sendChat(payload){
+      const status=document.getElementById("chat-status");const send=document.getElementById("chat-send");if(send)send.disabled=true;
+      if(status)status.textContent="Дед Мороз внимательно слушает…";
+      if(payload.text)appendBubble("user",payload.text);
+      try{
+        const result=await api("chat",payload);
+        if(payload.audio&&result.transcript)appendBubble("user","🎙 "+result.transcript);
+        appendBubble("assistant",result.reply,result.audio);
+        if(status)status.textContent=result.voice_error||"Ответ готов. Можешь продолжать разговор.";
+        appData.talk_history=result.history||[];
+      }catch(e){showToast(e.message);if(status)status.textContent=e.message;}
+      finally{if(send)send.disabled=false;}
+    }
+    async function toggleRecording(){
+      const mic=document.getElementById("mic");const status=document.getElementById("chat-status");
+      if(recording){stopRecording();return;}
+      if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia||!window.MediaRecorder){showToast("Запись голоса не поддерживается этим браузером. Можно написать сообщение.");return;}
+      try{
+        mediaStream=await navigator.mediaDevices.getUserMedia({audio:true});
+        let mime="";
+        for(const candidate of ["audio/webm;codecs=opus","audio/mp4","audio/ogg;codecs=opus","audio/webm"]){if(MediaRecorder.isTypeSupported(candidate)){mime=candidate;break;}}
+        mediaRecorder=new MediaRecorder(mediaStream,mime?{mimeType:mime}:undefined);recordedChunks=[];
+        mediaRecorder.ondataavailable=e=>{if(e.data&&e.data.size)recordedChunks.push(e.data);};
+        mediaRecorder.onstop=async()=>{
+          const blob=new Blob(recordedChunks,{type:mediaRecorder.mimeType||"audio/webm"});
+          const type=blob.type||"audio/webm";
+          if(blob.size){const base64=await blobToBase64(blob);await sendChat({audio:base64,mimeType:type});}
+          mediaStream&&mediaStream.getTracks().forEach(t=>t.stop());mediaStream=null;
+        };
+        mediaRecorder.start();recording=true;mic.classList.add("recording");mic.textContent="■";
+        if(status)status.textContent="Идёт запись… Нажми ■, чтобы отправить голос.";
+      }catch(e){showToast("Не удалось включить микрофон. Разреши доступ к микрофону в Telegram.");}
+    }
+    function stopRecording(){
+      if(mediaRecorder&&recording){recording=false;mediaRecorder.stop();}
+      const mic=document.getElementById("mic");if(mic){mic.classList.remove("recording");mic.textContent="🎙️";}
+    }
+    async function blobToBase64(blob){
+      const buffer=await blob.arrayBuffer();const bytes=new Uint8Array(buffer);let binary="";
+      const step=0x8000;for(let i=0;i<bytes.length;i+=step)binary+=String.fromCharCode.apply(null,bytes.subarray(i,i+step));
+      return btoa(binary);
     }
 
-    function sendAction(action) {
-      if (!tg) {
-        showToast('Открой резиденцию из Telegram, чтобы перейти в нужный раздел.');
-        return;
-      }
-      try {
-        tg.HapticFeedback && tg.HapticFeedback.impactOccurred('light');
-        tg.sendData(JSON.stringify({action:action}));
-      } catch (error) {
-        showToast('Не удалось передать выбор боту. Закрой приложение и попробуй снова.');
-      }
-    }
-
-    document.querySelectorAll('[data-action]').forEach(function(button) {
-      button.addEventListener('click', function() {
-        sendAction(button.dataset.action);
+    function renderPredict(){
+      setScreen("Предсказание на 2027 год","Выбери настроение и задай тему",
+        '<div class="panel"><h3>Для кого предсказание?</h3><div class="row">'+
+        '<button class="choice active" data-mode="adult">✨ Для взрослого</button><button class="choice" data-mode="child">🧸 Для ребёнка</button></div>'+
+        '<p class="hint">Для детского режима предсказание создаётся локально — текст мечты не отправляется во внешний AI-сервис.</p>'+
+        '<textarea class="field" id="predict-topic" maxlength="300" placeholder="Например: что хорошего принесёт мне 2027 год?"></textarea>'+
+        '<button class="btn full" id="predict-go">✨ Получить предсказание</button><div id="predict-result"></div></div>');
+      document.querySelectorAll("[data-mode]").forEach(b=>b.addEventListener("click",()=>{selectedMode=b.dataset.mode;document.querySelectorAll("[data-mode]").forEach(x=>x.classList.toggle("active",x===b));}));
+      document.getElementById("predict-go").addEventListener("click",async()=>{
+        const btn=document.getElementById("predict-go"),out=document.getElementById("predict-result");
+        const topic=document.getElementById("predict-topic").value.trim();if(!topic){showToast("Напиши тему предсказания.");return;}
+        setBusy(btn,true);
+        try{const r=await api("predict",{mode:selectedMode,topic});showResult(out,r.text,r.audio);appData.profile=r.profile;}
+        catch(e){showToast(e.message);}finally{setBusy(btn,false);}
       });
-    });
-
-    document.querySelector('[data-home]').addEventListener('click', function() {
-      tg && tg.HapticFeedback && tg.HapticFeedback.selectionChanged();
-      window.scrollTo({top:0,behavior:'smooth'});
-      document.querySelectorAll('.nav-btn').forEach(function(button){button.classList.remove('active');});
-      document.querySelector('[data-home]').classList.add('active');
-    });
-
-    document.querySelectorAll('.nav-btn[data-action]').forEach(function(button) {
-      button.addEventListener('click', function() {
-        document.querySelectorAll('.nav-btn').forEach(function(item){item.classList.remove('active');});
-        button.classList.add('active');
+    }
+    function renderPostcard(){
+      setScreen("Новогодняя открытка","Создай собственную картинку с помощью AI",
+        '<div class="panel"><h3>Текст на открытке</h3><textarea class="field" id="card-text" maxlength="300" placeholder="С Новым годом! Пусть 2027 будет волшебным…"></textarea>'+
+        '<h3 style="margin-top:14px">Стиль открытки</h3><div class="row">'+
+        '<button class="choice active" data-style="classic">🎄 Классика</button><button class="choice" data-style="premium">✨ Премиум</button>'+
+        '<button class="choice" data-style="cartoon">🧸 Мультфильм</button><button class="choice" data-style="funny">😂 С юмором</button></div>'+
+        '<p class="hint">Картинка создаётся через OpenAI Images или Gemini Image. Личные фотографии не требуются.</p>'+
+        '<button class="btn full" id="card-go">🖼️ Создать открытку</button><div id="card-result" class="media-result"></div></div>');
+      document.querySelectorAll("[data-style]").forEach(b=>b.addEventListener("click",()=>{selectedStyle=b.dataset.style;document.querySelectorAll("[data-style]").forEach(x=>x.classList.toggle("active",x===b));}));
+      document.getElementById("card-go").addEventListener("click",async()=>{
+        const btn=document.getElementById("card-go"),out=document.getElementById("card-result");setBusy(btn,true,"Рисуем открытку…");
+        try{const r=await api("postcard",{greeting:document.getElementById("card-text").value,style:selectedStyle});
+          out.innerHTML='<img alt="Новогодняя открытка" src="data:image/png;base64,'+r.image+'"><a class="btn secondary full" download="ded-moroz-card.png" href="data:image/png;base64,'+r.image+'">⬇️ Сохранить открытку</a>';
+          appData.profile=r.profile;
+        }catch(e){showToast(e.message);}finally{setBusy(btn,false);}
       });
-    });
+    }
+    function renderVideo(){
+      setScreen("Видеопоздравление","Короткий ролик с AI-картинкой и голосом Деда Мороза",
+        '<div class="panel"><h3>Что передать в поздравлении?</h3><textarea class="field" id="video-text" maxlength="220" placeholder="Пусть в новом году сбываются мечты, а каждый день приносит радость!"></textarea>'+
+        '<p class="hint">Создаётся вертикальное MP4-видео с мягким движением кадра и голосовым поздравлением. Доступно одно видео в день.</p>'+
+        '<button class="btn full" id="video-go">🎬 Создать видеопоздравление</button><div id="video-result" class="media-result"></div></div>');
+      document.getElementById("video-go").addEventListener("click",async()=>{
+        const btn=document.getElementById("video-go"),out=document.getElementById("video-result");setBusy(btn,true,"Создаём видео…");
+        try{const r=await api("video",{message:document.getElementById("video-text").value});
+          out.innerHTML='<video controls playsinline preload="metadata" src="data:video/mp4;base64,'+r.video+'"></video>'+
+            '<a class="btn secondary full" download="ded-moroz-greeting.mp4" href="data:video/mp4;base64,'+r.video+'">⬇️ Сохранить видео</a>';
+          showToast(r.message);
+        }catch(e){showToast(e.message);}finally{setBusy(btn,false);}
+      });
+    }
+    function renderFun(kind){
+      const title=kind==="story"?"Зимняя сказка":"Шутка от Деда Мороза";
+      setScreen(title,kind==="story"?"Новая история из волшебной книги":"Немного новогоднего настроения",
+        '<div class="panel"><div class="characters"><div class="character">🎅🏻</div><div class="character snowmaiden">👸🏻</div></div>'+
+        '<p class="hint">'+(kind==="story"?"Устройся поудобнее — сейчас будет добрая сказка.":"Эльфы уже приготовили для тебя шутку.")+'</p>'+
+        '<button class="btn full" id="fun-go">'+(kind==="story"?"📖 Рассказать сказку":"😂 Рассмешить меня")+'</button><div id="fun-result"></div></div>');
+      document.getElementById("fun-go").addEventListener("click",async()=>{
+        const btn=document.getElementById("fun-go"),out=document.getElementById("fun-result");setBusy(btn,true);
+        try{const r=await api("fun",{kind});showResult(out,r.text,r.audio);}
+        catch(e){showToast(e.message);}finally{setBusy(btn,false);}
+      });
+    }
+    function renderSurprise(){
+      setScreen("Сюрприз дня","Маленькое чудо от Деда Мороза",
+        '<div class="panel"><div class="characters"><div class="character">🎁</div></div><button class="btn full" id="surprise-go">✨ Открыть сюрприз</button><div id="surprise-result"></div></div>');
+      document.getElementById("surprise-go").addEventListener("click",async()=>{
+        const btn=document.getElementById("surprise-go"),out=document.getElementById("surprise-result");setBusy(btn,true);
+        try{const r=await api("surprise");showResult(out,r.text);}
+        catch(e){showToast(e.message);}finally{setBusy(btn,false);}
+      });
+    }
+    function renderLetter(){
+      const sent=appData&&appData.letter_sent;
+      setScreen("Письмо Деду Морозу","Одно бережное письмо с твоего аккаунта",
+        sent?'<div class="panel"><h3>📮 Письмо уже отправлено</h3><p class="hint">Дед Мороз получил твоё единственное письмо. Второе отправить нельзя, но можно продолжить разговор или послушать сказку.</p></div>':
+        '<div class="panel"><h3>💌 Напиши своё послание</h3><p class="hint">Не указывай имя, возраст, адрес, телефон, школу или другие личные данные. Письмо обрабатывается локально и не отправляется во внешний AI-сервис.</p>'+
+        '<textarea class="field" id="letter-text" maxlength="1600" placeholder="Здравствуй, Дедушка Мороз…"></textarea><button class="btn full" id="letter-go">📨 Отправить письмо</button><div id="letter-result"></div></div>');
+      const btn=document.getElementById("letter-go");if(!btn)return;
+      btn.addEventListener("click",async()=>{
+        const out=document.getElementById("letter-result");setBusy(btn,true,"Передаём письмо…");
+        try{const r=await api("letter",{letter:document.getElementById("letter-text").value});showResult(out,r.reply,r.audio);appData.letter_sent=true;showToast("Письмо получено!");}
+        catch(e){showToast(e.message);}finally{setBusy(btn,false);}
+      });
+    }
+    function renderVoices(){
+      const voices=(appData&&appData.voices)||[];
+      const html=voices.map(v=>'<div class="voice-option"><div class="voice-icon">🎙️</div><div class="voice-info"><strong>'+esc(v.label)+'</strong><small>'+esc(v.description)+'</small></div>'+
+        '<button class="choice" data-voice="'+esc(v.id)+'">Выбрать</button><button class="choice" data-preview="'+esc(v.id)+'">▶</button></div>').join("");
+      setScreen("Голоса героев","Выбери, кто будет говорить с тобой",
+        '<div class="panel"><p class="hint">Можно выбрать Деда Мороза, Снегурочку и другие сказочные голоса. Нажми ▶, чтобы послушать пробу.</p>'+html+'<div id="voice-status" class="status"></div></div>');
+      document.querySelectorAll("[data-voice]").forEach(b=>b.addEventListener("click",async()=>{
+        try{await api("voice",{voice:b.dataset.voice});appData.voice=b.dataset.voice;showToast("Голос выбран!");}
+        catch(e){showToast(e.message);}
+      }));
+      document.querySelectorAll("[data-preview]").forEach(b=>b.addEventListener("click",async()=>{
+        const status=document.getElementById("voice-status");status.textContent="Готовим пробу голоса…";
+        try{const r=await api("voice",{voice:b.dataset.preview,preview:true});status.innerHTML="Проба готова: "+esc(b.dataset.preview)+audioHtml(r.audio);}
+        catch(e){status.textContent=e.message;showToast(e.message);}
+      }));
+    }
+    function renderDaily(){
+      const d=(appData&&appData.daily)||{enabled:false,voice_enabled:false};
+      setScreen("Почта каждый день","Настрой ежедневные послания",
+        '<div class="panel"><h3>🔔 Ежедневное послание</h3><p class="hint">Дед Мороз будет присылать доброе сообщение каждый день в Telegram.</p>'+
+        '<button class="btn full" id="daily-toggle">'+(d.enabled?"🔕 Отключить послания":"🔔 Включить послания")+'</button>'+
+        '<h3 style="margin-top:18px">🎙 Голосовое дополнение</h3><p class="hint">Получай аудиоверсию ежедневного послания.</p>'+
+        '<button class="btn secondary full" id="daily-voice">'+(d.voice_enabled?"Выключить голосовые":"Включить голосовые")+'</button><div id="daily-status" class="status"></div></div>');
+      document.getElementById("daily-toggle").addEventListener("click",async()=>{
+        try{const next=!appData.daily.enabled;const r=await api("daily",{enabled:next,voice_enabled:next&&appData.daily.voice_enabled});appData.daily=r.daily;renderDaily();}
+        catch(e){showToast(e.message);}
+      });
+      document.getElementById("daily-voice").addEventListener("click",async()=>{
+        try{const next=!appData.daily.voice_enabled;const r=await api("daily",{enabled:appData.daily.enabled||next,voice_enabled:next});appData.daily=r.daily;renderDaily();}
+        catch(e){showToast(e.message);}
+      });
+    }
+    function renderParents(){
+      const p=appData&&appData.parents||{};
+      if(!p.contest_open){
+        setScreen("Родителям","Отдельная почта и информация для взрослых",
+          '<div class="panel"><h3>👨‍👩‍👧 Почта родителей</h3><p class="hint">Приём заявок на участие в акции сейчас закрыт. Когда организатор откроет его, здесь появится форма для родителей и опекунов.</p>'+
+          (p.rules_url?'<a class="btn secondary full" href="'+esc(p.rules_url)+'" target="_blank" rel="noopener">📄 Правила акции</a>':"")+'</div>');return;
+      }
+      setScreen("Родителям","Форма доступна только совершеннолетним родителям/опекунам",
+        '<div class="panel"><p class="hint">Укажи только город и желаемый подарок. Не указывай домашний адрес, телефон, имя ребёнка или школу.</p>'+
+        '<input class="field" id="parent-city" maxlength="80" placeholder="Город">'+
+        '<textarea class="field" id="parent-letter" maxlength="1600" style="margin-top:9px" placeholder="Подарок: велосипед&#10;&#10;Напиши письмо Деду Морозу…"></textarea>'+
+        '<label class="checkline"><input type="checkbox" id="adult-confirm"><span>Подтверждаю, что мне исполнилось 18 лет, я родитель или законный опекун и согласен(на) с правилами акции.</span></label>'+
+        (p.rules_url?'<a href="'+esc(p.rules_url)+'" target="_blank" rel="noopener" class="hint">Прочитать полные правила</a>':"")+
+        '<button class="btn full" id="parent-go">📨 Отправить заявку</button><div id="parent-result"></div></div>');
+      document.getElementById("parent-go").addEventListener("click",async()=>{
+        const btn=document.getElementById("parent-go"),out=document.getElementById("parent-result");setBusy(btn,true);
+        try{const r=await api("parents",{city:document.getElementById("parent-city").value,letter:document.getElementById("parent-letter").value,adult_confirmed:document.getElementById("adult-confirm").checked});showResult(out,r.message); }
+        catch(e){showToast(e.message);}finally{setBusy(btn,false);}
+      });
+    }
+    function renderHistory(){
+      const rows=(appData&&appData.history)||[];
+      const body=rows.length?rows.map((r,i)=>'<div class="panel"><h3>'+(i+1)+'. '+esc(r.mode||"Предсказание")+'</h3><p class="hint">'+esc(new Date(Number(r.created_at)*1000).toLocaleDateString("ru-RU"))+'</p><div class="result">'+esc(r.prediction)+'</div></div>').join(""):
+        '<div class="panel"><p class="hint">Здесь пока пусто. Создай первое предсказание — и оно появится в истории.</p></div>';
+      setScreen("История","Твои предсказания из волшебной книги",body);
+    }
+    function renderProfile(){
+      const p=appData&&appData.profile||{};
+      setScreen("Мой профиль","Твоя статистика в резиденции",
+        '<div class="stat-grid"><div class="stat"><strong>'+esc(p.predictions||0)+'</strong><small>Всего предсказаний</small></div>'+
+        '<div class="stat"><strong>'+esc(p.predictions_today||0)+' / '+esc(p.predictions_limit||0)+'</strong><small>Предсказания сегодня</small></div>'+
+        '<div class="stat"><strong>'+esc(p.images_today||0)+' / '+esc(p.images_limit||0)+'</strong><small>Открытки сегодня</small></div>'+
+        '<div class="stat"><strong>'+esc(p.talk_today||0)+' / '+esc(p.talk_limit||0)+'</strong><small>Разговоры сегодня</small></div>'+
+        '<div class="stat"><strong>'+esc(p.referrals||0)+'</strong><small>Приглашено друзей</small></div>'+
+        '</div><div class="panel" style="margin-top:12px"><h3>Подключённые сервисы</h3><p class="hint">'+
+        'OpenAI: '+(appData.providers.openai?"подключён":"не настроен")+'<br>Gemini: '+(appData.providers.gemini?"подключён":"не настроен")+
+        '<br>Генерация изображений: '+(appData.providers.images?"доступна":"не настроена")+'<br>Голос: '+(appData.providers.voice?"доступен":"не настроен")+
+        '<br>Видео: '+(appData.providers.video?"доступно":"не настроено")+'</p></div>');
+    }
+
+    async function loadApp(){
+      if(!initData){showToast("Открой приложение через кнопку Open в Telegram.");return;}
+      try{appData=await api("bootstrap");if(appData.user.first_name){const small=document.querySelector(".brand-copy small");small.textContent="Добро пожаловать, "+appData.user.first_name+"!";}
+        const unavailable=[];
+        if(!appData.providers.openai&&!appData.providers.gemini)unavailable.push("AI API");
+        if(unavailable.length)showToast("Не настроены: "+unavailable.join(", ")+". Часть функций будет недоступна.");
+      }catch(e){showToast(e.message);}
+    }
+    document.querySelectorAll("[data-open]").forEach(b=>b.addEventListener("click",()=>openScreen(b.dataset.open)));
+    document.querySelectorAll("[data-nav]").forEach(b=>b.addEventListener("click",()=>{
+      const dest=b.dataset.nav;if(dest==="home")goHome();else openScreen(dest);
+    }));
+    loadApp();
   </script>
 </body>
 </html>
