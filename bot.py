@@ -128,10 +128,10 @@ VOICE_CATALOG = {
 }
 
 POSTCARD_STYLES = {
-    "classic": ("🎄 Классика", "premium classic New Year family portrait, warm red and evergreen details, elegant snow, timeless festive greeting-card design"),
-    "premium": ("✨ Премиум", "luxury editorial holiday portrait, deep emerald and burgundy palette, subtle gold foil details, refined premium paper aesthetic"),
-    "cartoon": ("🧸 Мультфильм", "beautiful high-end 3D animated family portrait, charming expressive faces, soft winter colors, magical storybook feeling"),
-    "funny": ("😂 С юмором", "playful funny New Year portrait, expressive friendly faces, charming visual joke, tasteful festive accessories, family friendly"),
+    "classic": ("🎄 Классика", "cinematic photorealistic New Year family portrait, elegant deep red and evergreen palette, snow-covered fir branches, warm golden window light, beautiful natural expressions, refined luxury greeting-card art direction"),
+    "premium": ("✨ Премиум", "ultra-premium luxury holiday campaign, sophisticated editorial portrait, deep emerald, midnight blue and champagne gold, delicate gold-leaf accents, rich velvet and glass textures, dramatic softbox lighting, art-directed magazine quality"),
+    "cartoon": ("🧸 Мультфильм", "beautiful high-end 3D feature-animation still, expressive appealing characters, exquisitely detailed materials, cinematic volumetric winter lighting, rich but tasteful colors, magical storybook environment"),
+    "funny": ("😂 С юмором", "premium playful holiday advertising illustration, expressive friendly characters, clever visual comedy, polished cinematic composition, beautifully rendered festive props, family friendly"),
 }
 
 DAILY_SURPRISES = [
@@ -847,8 +847,11 @@ async def generate_postcard_image(details, style_key="classic", reference_image=
         "and keep the text brief."
     )
     prompt = (
-        "Create a beautiful finished New Year greeting card, vertical 3:4, ready to send "
+        "Create a beautiful finished New Year greeting card, vertical 2:3, ready to send "
         "to a friend or family member. The people are the heroes of the card. "
+        "Deliver exceptional premium image quality: crisp fine detail, believable anatomy, "
+        "coherent faces, sophisticated art direction, cinematic depth, balanced negative space, "
+        "beautiful material rendering and professional commercial retouching. "
         + people_direction
         + " Art direction: " + style_prompt + ". "
         "Make it polished and premium, with warm expressions, flattering natural light, "
