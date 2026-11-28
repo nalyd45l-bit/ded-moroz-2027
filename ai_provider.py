@@ -186,5 +186,18 @@ async def generate_voice_mp3(text: str, voice: str = "marin", instructions: str 
     return await asyncio.to_thread(_pcm_to_mp3, bytes(audio))
 
 
+async def transcribe_audio(audio_data: bytes) -> tuple[str, str]:
+    def _sync():
+        result = _client().audio.transcriptions.create(
+            model=os.getenv("OPENAI_TRANSCRIBE_MODEL", "gpt-4o-mini-transcribe"),
+            file=("voice.ogg", audio_data, "audio/ogg"),
+        )
+        return (getattr(result, "text", "") or "").strip()
+    text = await asyncio.wait_for(asyncio.to_thread(_sync), timeout=55)
+    if not text:
+        raise RuntimeError("OpenAI returned an empty transcript")
+    return text, os.getenv("OPENAI_TRANSCRIBE_MODEL", "gpt-4o-mini-transcribe")
+
+
 def openai_image_model_name() -> str:
     return OPENAI_IMAGE_MODEL
