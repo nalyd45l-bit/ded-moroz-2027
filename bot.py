@@ -1187,17 +1187,21 @@ def talk_keyboard():
     ])
 
 
-def postcard_keyboard():
+def postcard_keyboard(selected_style=None):
+    def label(style_key):
+        name = POSTCARD_STYLES[style_key][0]
+        return f"✅ {name}" if style_key == selected_style else name
+
     return InlineKeyboardMarkup(inline_keyboard=[
         [
-            InlineKeyboardButton(text=POSTCARD_STYLES["classic"][0], callback_data="postcard:style:classic"),
-            InlineKeyboardButton(text=POSTCARD_STYLES["premium"][0], callback_data="postcard:style:premium"),
+            InlineKeyboardButton(text=label("classic"), callback_data="postcard:style:classic"),
+            InlineKeyboardButton(text=label("premium"), callback_data="postcard:style:premium"),
         ],
         [
-            InlineKeyboardButton(text=POSTCARD_STYLES["cartoon"][0], callback_data="postcard:style:cartoon"),
-            InlineKeyboardButton(text=POSTCARD_STYLES["funny"][0], callback_data="postcard:style:funny"),
+            InlineKeyboardButton(text=label("cartoon"), callback_data="postcard:style:cartoon"),
+            InlineKeyboardButton(text=label("funny"), callback_data="postcard:style:funny"),
         ],
-        [InlineKeyboardButton(text="✖  ОТМЕНИТЬ", callback_data="postcard:cancel")],
+        [InlineKeyboardButton(text="✖ Отменить", callback_data="postcard:cancel")],
     ])
 
 
@@ -2904,10 +2908,8 @@ async def voice_question_answer(message: Message, state: FSMContext):
             await message.answer(
                 "🎧 Я услышал пожелание к открытке: "
                 + html.escape(transcript[:250])
-                + ". Выбрал стиль «"
-                + html.escape(POSTCARD_STYLES[style_key][0])
-                + "». Подтверди его кнопкой ниже.",
-                reply_markup=postcard_keyboard(),
+                + ". Отметил подходящий стиль — нажми на него, чтобы начать создание.",
+                reply_markup=postcard_keyboard(style_key),
             )
             await send_character_voice(
                 message,
