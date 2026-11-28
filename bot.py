@@ -2439,44 +2439,22 @@ async def back_year(callback: CallbackQuery, state: FSMContext):
 
 @dp.message(Form.name, F.text)
 async def get_name(message: Message, state: FSMContext):
-    value = message.text.strip()
-    if not value:
-        await message.answer("Напиши имя или прозвище, пожалуйста.")
-        return
-    await state.update_data(name=value[:50])
-    await state.set_state(Form.year)
-    state_data = await state.get_data()
-    await send_personal_voice_greeting(
-        message,
-        value[:50],
-        personalized=(state_data.get("mode") == "Для взрослого"),
-    )
+    # Compatibility for users who still have an old questionnaire state.
+    await state.update_data(name="")
+    await state.set_state(Form.dream)
     await message.answer(
-        "📜 <b>ШАГ 3 ИЗ 4</b>\n"
-        "━━━━━━━━━━━━━━━━━━\n"
-        "<b>Как прошёл твой 2026 год?</b>\n"
-        "Расскажи в двух словах: что было хорошего, смешного или неожиданного?",
-        reply_markup=step_keyboard("back:name"),
-        parse_mode="HTML",
+        "Имя не нужно. Напиши желание, вопрос или тему для предсказания.",
     )
 
 
 @dp.message(Form.year, F.text)
 async def get_year(message: Message, state: FSMContext):
-    value = message.text.strip()
+    value = (message.text or "").strip()
     if not value:
-        await message.answer("Напиши пару слов о своём годе.")
+        await message.answer("Напиши тему или желание для предсказания.")
         return
-    await state.update_data(year=value[:400])
-    await state.set_state(Form.dream)
-    await message.answer(
-        "✨ <b>ШАГ 4 ИЗ 4</b>\n"
-        "━━━━━━━━━━━━━━━━━━\n"
-        "<b>О чём ты мечтаешь в 2027 году?</b>\n"
-        "Напиши желание — Дед Мороз добавит его в предсказание.",
-        reply_markup=step_keyboard("back:year"),
-        parse_mode="HTML",
-    )
+    await state.update_data(year="")
+    await run_prediction(message, state, value[:400], message.from_user.id)
 
 
 # ---------- GENERATION ----------
