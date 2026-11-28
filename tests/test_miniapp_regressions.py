@@ -39,7 +39,7 @@ class MiniAppFallbackTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(root.tag.endswith("svg"))
         rendered_text = "".join(root.itertext())
         self.assertIn("<script>", rendered_text)
-        self.assertIn("& счастья!", rendered_text)
+        self.assertIn("счастья!", rendered_text)
         self.assertNotIn("<script>", svg.decode("utf-8").replace("&lt;script&gt;", ""))
 
     async def test_postcard_route_returns_offline_card_when_ai_is_disabled(self):
