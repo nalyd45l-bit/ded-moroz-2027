@@ -20,3 +20,5 @@ jobs:
         run: python -m compileall -q bot.py ai_provider.py enhancements.py
       - name: Import bot modules
         run: python -c "import ai_provider, bot, enhancements; print('imports OK')"
+      - name: Run smoke tests
+        run: python -m unittest discover -s tests -v
