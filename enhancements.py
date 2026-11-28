@@ -1025,6 +1025,6 @@ async def _send_generated_fun(message, kind, first_name):
         answer = random.choice(jokes)
         title = f"😂 <b>УЛЫБКА ДЛЯ {safe_name.upper()}</b>"
     await message.answer(
-        title + "\\n\\n" + html.escape(answer) + "\\n\\n<i>Твой Дед Мороз 🎅</i>",
+        title + "\n\n" + html.escape(answer) + "\n\n<i>Твой Дед Мороз 🎅</i>",
         parse_mode="HTML",
     )
