@@ -2,10 +2,15 @@
 import os
 import html
 import json
+import base64
+import io
+import random
+import wave
 import asyncio
 import logging
 import sqlite3
 import time
+import lameenc
 from pathlib import Path
 from datetime import datetime, timezone
 from urllib.parse import quote
@@ -16,6 +21,7 @@ from aiogram.types import (
     Message,
     CallbackQuery,
     ReplyKeyboardRemove,
+    BufferedInputFile,
     InlineKeyboardMarkup,
     InlineKeyboardButton,
 )
@@ -38,6 +44,16 @@ MODEL_CANDIDATES = [
 MODEL_TIMEOUT_SECONDS = 20
 USER_COOLDOWN_SECONDS = 12
 DAILY_FREE_LIMIT = 5
+TTS_MODEL = os.getenv("TTS_MODEL", "gemini-3.8-flash-lite-tts")
+TTS_VOICE = os.getenv("TTS_VOICE", "Charon")
+IMAGE_MODEL = os.getenv("IMAGE_MODEL", "gemini-nano-banana-2.1")
+VOICE_DAILY_LIMIT = 1
+IMAGE_DAILY_LIMIT = 1
+try:
+    IMAGE_OFFER_CHANCE = min(1.0, max(0.0, float(os.getenv("IMAGE_OFFER_CHANCE", "0.25"))))
+except ValueError:
+    IMAGE_OFFER_CHANCE = 0.25
+
 ADMIN_IDS = {
     int(value.strip())
     for value in os.getenv("ADMIN_IDS", "").split(",")
@@ -109,6 +125,40 @@ def init_db():
             created_at INTEGER NOT NULL
         )
     """)
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS media_usage (
+            user_id INTEGER NOT NULL,
+            usage_date TEXT NOT NULL,
+            voice_count INTEGER NOT NULL DEFAULT 0,
+            image_count INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY (user_id, usage_date)
+        )
+    """)
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS media_events (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            media_type TEXT NOT NULL,
+            model TEXT NOT NULL,
+            created_at INTEGER NOT NULL
+        )
+    """)
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS last_predictions (
+            user_id INTEGER PRIMARY KEY,
+            first_name TEXT NOT NULL DEFAULT '',
+            mode TEXT NOT NULL DEFAULT '',
+            prediction TEXT NOT NULL,
+            created_at INTEGER NOT NULL
+        )
+    """)
+    user_columns = {
+        row["name"] for row in db.execute("PRAGMA table_info(users)").fetchall()
+    }
+    if "voice_greeting_sent" not in user_columns:
+        db.execute(
+            "ALTER TABLE users ADD COLUMN voice_greeting_sent INTEGER NOT NULL DEFAULT 0"
+        )
     db.commit()
 
 
@@ -199,6 +249,185 @@ def is_admin(user_id):
     return user_id in ADMIN_IDS
 
 
+def voice_greeting_already_sent(user_id):
+    row = db.execute(
+        "SELECT voice_greeting_sent FROM users WHERE user_id = ?", (user_id,)
+    ).fetchone()
+    return bool(row["voice_greeting_sent"]) if row else False
+
+
+def mark_voice_greeting_sent(user_id):
+    db.execute(
+        "UPDATE users SET voice_greeting_sent = 1 WHERE user_id = ?", (user_id,)
+    )
+    db.commit()
+
+
+def media_usage_today(user_id, media_type):
+    today = datetime.now(timezone.utc).date().isoformat()
+    row = db.execute(
+        "SELECT voice_count, image_count FROM media_usage WHERE user_id = ? AND usage_date = ?",
+        (user_id, today),
+    ).fetchone()
+    if not row:
+        return 0
+    return int(row["voice_count"] if media_type == "voice" else row["image_count"])
+
+
+def record_media_generation(user_id, media_type, model):
+    today = datetime.now(timezone.utc).date().isoformat()
+    now = int(time.time())
+    column = "voice_count" if media_type == "voice" else "image_count"
+    db.execute(
+        """INSERT INTO media_usage (user_id, usage_date, voice_count, image_count)
+           VALUES (?, ?, ?, ?)
+           ON CONFLICT(user_id, usage_date)
+           DO UPDATE SET """ + column + " = " + column + " + 1",
+        (user_id, today, 1 if media_type == "voice" else 0,
+         1 if media_type == "image" else 0),
+    )
+    db.execute(
+        "INSERT INTO media_events (user_id, media_type, model, created_at) VALUES (?, ?, ?, ?)",
+        (user_id, media_type, model, now),
+    )
+    db.commit()
+
+
+def save_last_prediction(user_id, first_name, mode, prediction):
+    db.execute(
+        """INSERT INTO last_predictions (user_id, first_name, mode, prediction, created_at)
+           VALUES (?, ?, ?, ?, ?)
+           ON CONFLICT(user_id) DO UPDATE SET
+             first_name = excluded.first_name,
+             mode = excluded.mode,
+             prediction = excluded.prediction,
+             created_at = excluded.created_at""",
+        (user_id, first_name[:80], mode[:40], prediction[:3500], int(time.time())),
+    )
+    db.commit()
+
+
+def get_last_prediction(user_id):
+    return db.execute(
+        "SELECT first_name, mode, prediction FROM last_predictions WHERE user_id = ?",
+        (user_id,),
+    ).fetchone()
+
+
+def _wav_to_mp3(wav_bytes):
+    with wave.open(io.BytesIO(wav_bytes), "rb") as audio:
+        if audio.getsampwidth() != 2:
+            raise ValueError("TTS WAV must contain 16-bit PCM audio")
+        pcm = audio.readframes(audio.getnframes())
+        encoder = lameenc.Encoder()
+        encoder.set_bit_rate(96)
+        encoder.set_in_sample_rate(audio.getframerate())
+        encoder.set_channels(audio.getnchannels())
+        encoder.set_quality(5)
+        return encoder.encode(pcm) + encoder.flush()
+
+
+def _generate_tts_wav_sync(text, style):
+    interaction = client.interactions.create(
+        model=TTS_MODEL,
+        input=[{
+            "type": "user_input",
+            "content": [{
+                "type": "text",
+                "text": text[:1800],
+                "annotations": [{
+                    "type": "speech_metadata",
+                    "style": style,
+                }],
+            }],
+        }],
+        response_format={"type": "audio"},
+        generation_config={
+            "speech_config": [{"voice": TTS_VOICE}],
+        },
+    )
+    audio = getattr(interaction, "output_audio", None)
+    if not audio or not getattr(audio, "data", None):
+        raise RuntimeError("Gemini TTS returned no audio")
+    return base64.b64decode(audio.data)
+
+
+async def generate_voice_mp3(text, style):
+    wav_bytes = await asyncio.wait_for(
+        asyncio.to_thread(_generate_tts_wav_sync, text, style),
+        timeout=50,
+    )
+    return await asyncio.to_thread(_wav_to_mp3, wav_bytes)
+
+
+def _generate_image_sync(prompt):
+    interaction = client.interactions.create(
+        model=IMAGE_MODEL,
+        input=prompt[:3000],
+        response_format={
+            "type": "image",
+            "mime_type": "image/jpeg",
+            "aspect_ratio": "3:4",
+            "image_size": "1K",
+        },
+    )
+    image = getattr(interaction, "output_image", None)
+    if not image or not getattr(image, "data", None):
+        raise RuntimeError("Gemini image model returned no image")
+    return base64.b64decode(image.data)
+
+
+async def generate_postcard_image(name, mode):
+    audience = "child-friendly, magical, warm and completely family-safe" if "ребён" in mode.lower() else "elegant, humorous, warm and suitable for adults"
+    prompt = (
+        "Create a beautiful premium vertical 3:4 New Year postcard illustration. "
+        "A kind, cinematic Father Frost / Ded Moroz in a rich red winter coat, "
+        "snow-covered fairytale forest, glowing golden lanterns, soft falling snow, "
+        "warm magical light, exquisite detailed illustration, polished professional "
+        "holiday greeting-card art. The recipient's first name is "
+        + name[:50] + ". Audience: " + audience + ". "
+        "Do not write any letters, words, numbers, logos or captions in the image. "
+        "No extra people, no frightening elements. Compose it as a beautiful "
+        "shareable New Year keepsake."
+    )
+    return await asyncio.wait_for(
+        asyncio.to_thread(_generate_image_sync, prompt),
+        timeout=75,
+    )
+
+
+async def send_personal_voice_greeting(message, first_name):
+    user_id = message.from_user.id
+    if voice_greeting_already_sent(user_id):
+        return
+    safe_name = first_name[:50]
+    greeting = (
+        f"Приветствую тебя, {safe_name}! Это Дед Мороз. "
+        "Рад знакомству! Я уже открыл свою волшебную книгу и приготовил "
+        "для тебя несколько вопросов. Расскажи, как прошёл твой год, "
+        "а потом поделись самой заветной мечтой на две тысячи двадцать седьмой год. "
+        "Ну что, начинаем наше маленькое новогоднее чудо?"
+    )
+    try:
+        mp3 = await generate_voice_mp3(
+            greeting,
+            "Deep, warm, jolly elderly male storyteller, speaking Russian slowly and clearly, festive and affectionate, like a friendly Father Frost greeting a new friend."
+        )
+        await message.answer_voice(
+            BufferedInputFile(mp3, filename="ded-moroz-greeting.mp3"),
+            caption=f"🎅 Привет, {html.escape(safe_name)}! Это Дед Мороз.",
+        )
+        mark_voice_greeting_sent(user_id)
+        record_media_generation(user_id, "voice", TTS_MODEL)
+    except Exception as exc:
+        logging.exception("Personalized voice greeting failed for user %s", user_id)
+        record_generation_error(user_id, exc, TTS_MODEL)
+        await message.answer(
+            f"🎅 Приветствую тебя, {html.escape(safe_name)}! "
+            "Это Дед Мороз. Рад знакомству! Давай приготовим твоё предсказание."
+        )
+
+
 def admin_keyboard():
     return InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="📊  ОБЩАЯ СТАТИСТИКА", callback_data="admin:stats")],
@@ -246,6 +475,12 @@ def admin_stats_text():
     errors_total = db.execute(
         "SELECT COUNT(*) AS n FROM generation_errors"
     ).fetchone()["n"]
+    voice_total = db.execute(
+        "SELECT COUNT(*) AS n FROM media_events WHERE media_type = 'voice'"
+    ).fetchone()["n"]
+    image_total = db.execute(
+        "SELECT COUNT(*) AS n FROM media_events WHERE media_type = 'image'"
+    ).fetchone()["n"]
     latest = db.execute(
         "SELECT model FROM generation_events ORDER BY created_at DESC LIMIT 1"
     ).fetchone()
@@ -261,6 +496,8 @@ def admin_stats_text():
         f"🎁 Всего предсказаний: <b>{total_predictions}</b>\n"
         f"✨ Предсказаний сегодня: <b>{predictions_today}</b>\n"
         f"👥 Пришли по приглашениям: <b>{total_referrals}</b>\n"
+        f"🎙 Голосовых сообщений: <b>{voice_total}</b>\n"
+        f"🖼 Открыток создано: <b>{image_total}</b>\n"
         f"⚠️ Ошибок генерации: <b>{errors_total}</b>\n\n"
         f"🤖 Последняя успешная модель: <code>{html.escape(latest_model)}</code>\n"
         f"⏱ Uptime процесса: <b>{int((time.time() - STARTED_AT) // 3600)} ч.</b>\n"
@@ -310,6 +547,12 @@ def admin_models_text():
            FROM generation_errors
            ORDER BY created_at DESC LIMIT 5"""
     ).fetchall()
+    media_models = db.execute(
+        """SELECT media_type, model, COUNT(*) AS total
+           FROM media_events
+           GROUP BY media_type, model
+           ORDER BY total DESC"""
+    ).fetchall()
 
     model_lines = "\n".join(
         f"• <code>{html.escape(row['model'])}</code>: <b>{row['total']}</b>"
@@ -323,12 +566,17 @@ def admin_models_text():
         f"• <code>{html.escape(row['model'])}</code>: {html.escape(row['error_text'][:140])}"
         for row in recent_errors
     ) or "Нет последних ошибок."
+    media_lines = "\n".join(
+        f"• {html.escape(row['media_type'])}: <code>{html.escape(row['model'])}</code> — <b>{row['total']}</b>"
+        for row in media_models
+    ) or "Медиа пока не генерировались."
 
     return (
         "🤖 <b>GEMINI • СОСТОЯНИЕ</b>\n"
         "━━━━━━━━━━━━━━━━━━\n\n"
         "<b>Успешные генерации по моделям:</b>\n" + model_lines
         + "\n\n<b>Ошибки по моделям:</b>\n" + error_lines
+        + "\n\n<b>Медиа-генерации:</b>\n" + media_lines
         + "\n\n<b>Последние ошибки:</b>\n" + recent_lines
     )
 
@@ -409,8 +657,15 @@ def invite_keyboard(user_id):
     ])
 
 
-def result_keyboard(user_id, result):
-    return InlineKeyboardMarkup(inline_keyboard=[
+def result_keyboard(user_id, result, offer_image=False):
+    rows = [
+        [InlineKeyboardButton(text="🎙  ПРОСЛУШАТЬ ПРЕДСКАЗАНИЕ", callback_data="media:voice")],
+    ]
+    if offer_image:
+        rows.append([
+            InlineKeyboardButton(text="🖼  СОЗДАТЬ МОЮ НОВОГОДНЮЮ ОТКРЫТКУ", callback_data="media:image")
+        ])
+    rows.extend([
         [InlineKeyboardButton(text="🎁  ЕЩЁ ОДНО ПРЕДСКАЗАНИЕ", callback_data="menu:predict")],
         [InlineKeyboardButton(
             text="📤  ПОДЕЛИТЬСЯ ПРЕДСКАЗАНИЕМ",
@@ -423,6 +678,7 @@ def result_keyboard(user_id, result):
         )],
         [InlineKeyboardButton(text="🏠  ГЛАВНОЕ МЕНЮ", callback_data="menu:home")],
     ])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
 def retry_keyboard():
@@ -863,6 +1119,7 @@ async def get_name(message: Message, state: FSMContext):
         return
     await state.update_data(name=value[:50])
     await state.set_state(Form.year)
+    await send_personal_voice_greeting(message, value[:50])
     await message.answer(
         "📜 <b>ШАГ 3 ИЗ 4</b>\n"
         "━━━━━━━━━━━━━━━━━━\n"
@@ -929,6 +1186,16 @@ async def run_prediction(message: Message, state: FSMContext, dream_text: str, u
         result, model = await generate_prediction(data, dream_text)
 
         record_successful_generation(user_id, model)
+        save_last_prediction(
+            user_id,
+            data.get("name", ""),
+            data.get("mode", ""),
+            result,
+        )
+        offer_image = (
+            media_usage_today(user_id, "image") < IMAGE_DAILY_LIMIT
+            and random.random() < IMAGE_OFFER_CHANCE
+        )
         await state.clear()
 
         safe_result = html.escape(result)
@@ -938,7 +1205,7 @@ async def run_prediction(message: Message, state: FSMContext, dream_text: str, u
             f"🎅 {safe_result}\n\n"
             "━━━━━━━━━━━━━━━━━━\n"
             "❄️ <i>Пусть 2027 год принесёт радость, удачу и чудеса!</i>",
-            reply_markup=result_keyboard(user_id, result),
+            reply_markup=result_keyboard(user_id, result, offer_image=offer_image),
             parse_mode="HTML",
         )
         logging.info("Prediction delivered to user %s using %s", user_id, model)
@@ -981,6 +1248,93 @@ async def get_dream(message: Message, state: FSMContext):
     await run_prediction(message, state, value, message.from_user.id)
 
 
+# ---------- PERSONAL VOICE AND POSTCARD ----------
+
+@dp.callback_query(F.data == "media:voice")
+async def make_prediction_voice(callback: CallbackQuery):
+    user_id = callback.from_user.id
+    if media_usage_today(user_id, "voice") >= VOICE_DAILY_LIMIT:
+        await callback.answer("🎙 На сегодня лимит голосовых предсказаний исчерпан. Загляни завтра!", show_alert=True)
+        return
+
+    saved = get_last_prediction(user_id)
+    if not saved:
+        await callback.answer("Сначала получи предсказание.", show_alert=True)
+        return
+
+    await callback.answer("🎅 Дед Мороз готовит голосовое послание…")
+    progress = await callback.message.answer("🎙 <b>Дед Мороз настраивает голос…</b>", parse_mode="HTML")
+    name = saved["first_name"] or "друг"
+    spoken_text = (
+        f"Приветствую тебя, {name}! Я Дед Мороз. "
+        "Вот что моя волшебная книга приготовила для тебя на две тысячи двадцать седьмой год. "
+        + saved["prediction"][:1300]
+        + " Пусть год будет добрым, счастливым и полным приятных сюрпризов!"
+    )
+    try:
+        mp3 = await generate_voice_mp3(
+            spoken_text,
+            "Deep, warm, jolly elderly male storyteller, speaking Russian clearly and expressively, magical New Year atmosphere, gentle humorous pauses, like a kind Father Frost."
+        )
+        await progress.delete()
+        await callback.message.answer_voice(
+            BufferedInputFile(mp3, filename="ded-moroz-prediction.mp3"),
+            caption=f"🎅 Голосовое предсказание для {html.escape(name)}",
+        )
+        record_media_generation(user_id, "voice", TTS_MODEL)
+    except Exception as exc:
+        logging.exception("Prediction voice generation failed for user %s", user_id)
+        record_generation_error(user_id, exc, TTS_MODEL)
+        await progress.edit_text(
+            "🌨 Не получилось записать голосовое послание. Попробуй немного позже."
+        )
+
+
+@dp.callback_query(F.data == "media:image")
+async def make_prediction_image(callback: CallbackQuery):
+    user_id = callback.from_user.id
+    if media_usage_today(user_id, "image") >= IMAGE_DAILY_LIMIT:
+        await callback.answer("🖼 На сегодня лимит открыток исчерпан. Загляни завтра!", show_alert=True)
+        return
+
+    saved = get_last_prediction(user_id)
+    if not saved:
+        await callback.answer("Сначала получи предсказание.", show_alert=True)
+        return
+
+    await callback.answer("✨ Рисую твою открытку…")
+    progress = await callback.message.answer(
+        "🖼 <b>Дед Мороз рисует персональную открытку…</b>\n"
+        "<i>Это может занять немного времени.</i>",
+        parse_mode="HTML",
+    )
+    try:
+        image_bytes = await generate_postcard_image(
+            saved["first_name"] or "друг",
+            saved["mode"] or "Для взрослого",
+        )
+        await progress.delete()
+        await callback.message.answer_photo(
+            BufferedInputFile(image_bytes, filename="ded-moroz-postcard.jpg"),
+            caption=(
+                f"🎄 <b>Персональная открытка для {html.escape(saved['first_name'] or 'тебя')}!</b>\n"
+                "Отправь её друзьям и поделись новогодним настроением. ✨"
+            ),
+            parse_mode="HTML",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+                [InlineKeyboardButton(text="🎁  НОВОЕ ПРЕДСКАЗАНИЕ", callback_data="menu:predict")],
+                [InlineKeyboardButton(text="🏠  ГЛАВНОЕ МЕНЮ", callback_data="menu:home")],
+            ]),
+        )
+        record_media_generation(user_id, "image", IMAGE_MODEL)
+    except Exception as exc:
+        logging.exception("Postcard image generation failed for user %s", user_id)
+        record_generation_error(user_id, exc, IMAGE_MODEL)
+        await progress.edit_text(
+            "🌨 Волшебная кисть сегодня капризничает. Попробуй создать открытку чуть позже."
+        )
+
+
 # ---------- FALLBACK FOR UNEXPECTED MESSAGES ----------
 
 @dp.message()
@@ -1002,7 +1356,10 @@ async def main():
         raise SystemExit("Set BOT_TOKEN and GEMINI_API_KEY in Railway Variables.")
 
     init_db()
-    client = genai.Client(api_key=GEMINI_API_KEY)
+    client = genai.Client(
+        api_key=GEMINI_API_KEY,
+        http_options={"api_version": "v1beta"},
+    )
 
     async with Bot(BOT_TOKEN) as bot:
         me = await bot.get_me()
