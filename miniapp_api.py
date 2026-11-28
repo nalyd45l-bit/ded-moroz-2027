@@ -16,8 +16,6 @@ from collections import defaultdict, deque
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import parse_qsl
-from textwrap import wrap as wrap_text
-from xml.sax.saxutils import escape as xml_escape
 
 from aiohttp import web
 
@@ -347,68 +345,6 @@ async def chat(request: web.Request) -> web.Response:
         santa.active_users.discard(user_id)
 
 
-def _offline_glass_postcard(greeting: str, style: str = "classic") -> bytes:
-    """Create a polished personalised SVG card when external image APIs are unavailable."""
-    palettes = {
-        "classic": ("#dceeff", "#fff4e5", "#5c83b5", "#d9b979", "#3f5d80"),
-        "premium": ("#d8e2f0", "#f7e9d8", "#344e70", "#c5a56c", "#30445f"),
-        "cartoon": ("#d9f4ff", "#fff0f6", "#6d9fc6", "#e7a9c1", "#526f92"),
-        "funny": ("#d9f0e5", "#fff0d6", "#477c69", "#e0a75c", "#426c5c"),
-    }
-    top, bottom, accent, gold, ink = palettes.get(style, palettes["classic"])
-    lines = wrap_text(" ".join((greeting or "").split()), width=43, break_long_words=True)[:7]
-    if not lines:
-        lines = ["С Новым 2027 годом!", "Пусть сбываются мечты!"]
-    line_markup = "\n".join(
-        f'<text x="512" y="{960 + index * 34}" text-anchor="middle" '
-        f'font-family="Georgia,serif" font-size="26" fill="{ink}">'
-        f'{xml_escape(line)}</text>'
-        for index, line in enumerate(lines)
-    )
-    svg = f'''<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1365" viewBox="0 0 1024 1365">
-<defs>
-  <linearGradient id="sky" x1="0" y1="0" x2="1" y2="1">
-    <stop offset="0" stop-color="{top}"/><stop offset="1" stop-color="{bottom}"/>
-  </linearGradient>
-  <radialGradient id="glow"><stop offset="0" stop-color="#fff" stop-opacity=".95"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>
-  <linearGradient id="glass" x1="0" y1="0" x2="0.9" y2="1">
-    <stop offset="0" stop-color="#fff" stop-opacity=".78"/><stop offset="1" stop-color="#fff" stop-opacity=".25"/>
-  </linearGradient>
-  <filter id="shadow" x="-30%" y="-30%" width="160%" height="160%">
-    <feGaussianBlur stdDeviation="22"/>
-  </filter>
-</defs>
-<rect width="1024" height="1365" fill="url(#sky)"/>
-<circle cx="145" cy="170" r="220" fill="url(#glow)" opacity=".8"/>
-<circle cx="910" cy="1040" r="260" fill="url(#glow)" opacity=".55"/>
-<g fill="#fff" opacity=".72">
-  <circle cx="145" cy="350" r="5"/><circle cx="845" cy="260" r="7"/><circle cx="905" cy="490" r="4"/>
-  <circle cx="115" cy="810" r="6"/><circle cx="870" cy="780" r="5"/><circle cx="230" cy="1120" r="4"/>
-  <circle cx="760" cy="1190" r="6"/><circle cx="520" cy="170" r="4"/><circle cx="700" cy="390" r="3"/>
-</g>
-<rect x="58" y="58" width="908" height="1249" rx="66" fill="#fff" opacity=".12" filter="url(#shadow)"/>
-<rect x="60" y="60" width="904" height="1245" rx="62" fill="url(#glass)" stroke="#fff" stroke-opacity=".92" stroke-width="4"/>
-<rect x="82" y="82" width="860" height="1201" rx="48" fill="none" stroke="#fff" stroke-opacity=".48" stroke-width="2"/>
-<text x="512" y="205" text-anchor="middle" font-family="Arial,sans-serif" font-size="23" font-weight="700" letter-spacing="8" fill="{accent}">НОВОГОДНЯЯ РЕЗИДЕНЦИЯ</text>
-<text x="512" y="282" text-anchor="middle" font-family="Georgia,serif" font-size="65" font-weight="700" fill="{ink}">С Новым 2027 годом!</text>
-<path d="M512 340 L512 405 M478 374 L546 374 M488 350 L536 398 M536 350 L488 398" stroke="{gold}" stroke-width="5" stroke-linecap="round" opacity=".85"/>
-<path d="M512 385 L402 570 H622 Z" fill="{accent}" opacity=".82"/>
-<path d="M512 465 L365 690 H659 Z" fill="{accent}" opacity=".92"/>
-<path d="M512 545 L332 790 H692 Z" fill="{accent}"/>
-<path d="M512 760 L512 835" stroke="{gold}" stroke-width="25" stroke-linecap="round"/>
-<g fill="{gold}" stroke="#fff" stroke-width="5">
-  <circle cx="512" cy="515" r="16"/><circle cx="435" cy="656" r="15"/><circle cx="590" cy="686" r="15"/>
-  <circle cx="388" cy="795" r="15"/><circle cx="637" cy="790" r="15"/><circle cx="512" cy="740" r="17"/>
-</g>
-<path d="M270 875 Q512 840 754 875" fill="none" stroke="#fff" stroke-opacity=".8" stroke-width="4"/>
-<text x="512" y="930" text-anchor="middle" font-family="Arial,sans-serif" font-size="20" font-weight="800" letter-spacing="5" fill="{accent}">ТВОЁ ПОЗДРАВЛЕНИЕ</text>
-{line_markup}
-<text x="512" y="1195" text-anchor="middle" font-family="Georgia,serif" font-size="25" font-style="italic" fill="{ink}">С теплом, Дед Мороз и Снегурочка</text>
-<text x="512" y="1245" text-anchor="middle" font-family="Arial,sans-serif" font-size="19" letter-spacing="7" fill="{accent}">✦ ❄ ✦ ❄ ✦</text>
-</svg>'''
-    return svg.encode("utf-8")
-
-
 async def postcard(request: web.Request) -> web.Response:
     data = await _payload(request)
     try:
@@ -425,40 +361,35 @@ async def postcard(request: web.Request) -> web.Response:
     if not greeting:
         greeting = "С Новым годом! Пусть 2027 год принесёт радость, здоровье и чудеса."
 
-    image_data = None
-    mime_type = "image/png"
     model = santa.IMAGE_MODEL
-    fallback = False
-    if santa.IMAGE_FEATURE_ENABLED and ai_provider.has_ai():
-        try:
-            image_data = await santa.generate_postcard_image(
-                greeting, style_key=style, reference_image=None,
-                safety_identifier=santa.user_safety_identifier(user_id),
-            )
-            santa.record_media_generation(user_id, "image", model)
-        except Exception as exc:
-            logging.warning(
-                "AI postcard unavailable for %s; creating offline glass card: %s",
-                user_id, str(exc)[:240],
-            )
-            santa.record_generation_error(user_id, exc, model)
-    if image_data is None:
-        image_data = _offline_glass_postcard(greeting, style)
-        mime_type = "image/svg+xml"
-        model = "offline-glass-postcard"
-        fallback = True
-        santa.record_media_generation(user_id, "image", model)
+    if not santa.IMAGE_FEATURE_ENABLED or not ai_provider.has_ai():
+        return _json_error(
+            "Нейросетевая генерация изображений сейчас отключена. Администратору нужно подключить оплачиваемый AI API.",
+            503,
+        )
 
+    try:
+        image_data = await santa.generate_postcard_image(
+            greeting, style_key=style, reference_image=None,
+            safety_identifier=santa.user_safety_identifier(user_id),
+        )
+        if not image_data:
+            raise RuntimeError("AI image provider returned an empty image")
+    except Exception as exc:
+        logging.exception("AI postcard generation failed for %s", user_id)
+        santa.record_generation_error(user_id, exc, model)
+        return _json_error(
+            _friendly_ai_error(exc, "Не удалось создать AI-открытку"),
+            503,
+        )
+
+    santa.record_media_generation(user_id, "image", model)
     return web.json_response({
         "ok": True,
         "image": base64.b64encode(image_data).decode("ascii"),
-        "mimeType": mime_type,
+        "mimeType": "image/png",
         "model": model,
-        "fallback": fallback,
-        "message": (
-            "AI-генерация сейчас недоступна — создана резервная стеклянная открытка."
-            if fallback else "Готово! AI-открытка создана."
-        ),
+        "message": "Готово! Изображение создано нейросетью.",
         "profile": _profile(user_id),
     })
 
