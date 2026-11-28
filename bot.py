@@ -772,9 +772,13 @@ async def send_character_voice(
         return False
     selected = voice_name or get_user_voice(user_id)
     details = VOICE_CATALOG.get(selected, VOICE_CATALOG["Charon"])
+    spoken_text = html.unescape(re.sub(r"<[^>]*>", " ", text or ""))
+    spoken_text = re.sub(r"\\s+", " ", spoken_text).strip()
+    if not spoken_text:
+        return False
     try:
         audio = await generate_voice_mp3(
-            (text or "")[:1800],
+            spoken_text[:1800],
             details["style"],
             selected,
             safety_identifier=user_safety_identifier(user_id),
@@ -1968,10 +1972,19 @@ async def menu_parents_info(callback: CallbackQuery, state: FSMContext):
         "Историю голосового разговора можно очистить кнопкой в режиме беседы или командой /talkreset.",
         parse_mode="HTML",
         reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text="💌  ПОЧТА РОДИТЕЛЕЙ И РОЗЫГРЫШ", callback_data="menu:parents")],
-            [InlineKeyboardButton(text="🎙  ПОГОВОРИТЬ С ДЕДОМ МОРОЗОМ", callback_data="menu:talk")],
-            [InlineKeyboardButton(text="🏠  ГЛАВНОЕ МЕНЮ", callback_data="menu:home")],
+            [InlineKeyboardButton(text="💌 Почта родителей", callback_data="menu:parents")],
+            [InlineKeyboardButton(text="🎙 Поговорить", callback_data="menu:talk")],
+            [InlineKeyboardButton(text="🏠 Главное меню", callback_data="menu:home")],
         ]),
+    )
+    await send_character_voice(
+        callback.message,
+        "Привет! Это Дед Мороз. Для обычных сказок, предсказаний и разговоров не нужно вводить личные данные. "
+        "Голосовые записи распознаются, а ответы озвучиваются при подключённом голосовом сервисе. "
+        "Не отправляйте пароли, адреса, телефоны и другие личные сведения.",
+        caption="🎅 Короткое пояснение от Деда Мороза. Голос создан с помощью ИИ.",
+        user_id=callback.from_user.id,
+        filename="ded-moroz-parents-info.mp3",
     )
 
 
@@ -1979,13 +1992,21 @@ async def menu_parents_info(callback: CallbackQuery, state: FSMContext):
 async def menu_history(callback: CallbackQuery):
     await callback.answer()
     await remove_inline_keyboard(callback)
+    history = history_text(callback.from_user.id)
     await callback.message.answer(
-        history_text(callback.from_user.id),
+        history,
         parse_mode="HTML",
         reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text="🎁  НОВОЕ ПРЕДСКАЗАНИЕ", callback_data="menu:predict")],
-            [InlineKeyboardButton(text="🏠  ГЛАВНОЕ МЕНЮ", callback_data="menu:home")],
+            [InlineKeyboardButton(text="🎁 Новое предсказание", callback_data="menu:predict")],
+            [InlineKeyboardButton(text="🏠 Главное меню", callback_data="menu:home")],
         ]),
+    )
+    await send_character_voice(
+        callback.message,
+        history,
+        caption="📚 Твоя история предсказаний. Голос создан с помощью ИИ.",
+        user_id=callback.from_user.id,
+        filename="ded-moroz-history.mp3",
     )
 
 
@@ -1993,14 +2014,22 @@ async def menu_history(callback: CallbackQuery):
 async def menu_profile(callback: CallbackQuery):
     await callback.answer()
     await remove_inline_keyboard(callback)
+    stats = personal_stats_text(callback.from_user.id)
     await callback.message.answer(
-        personal_stats_text(callback.from_user.id),
+        stats,
         parse_mode="HTML",
         reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text="📚  МОЯ ИСТОРИЯ", callback_data="menu:history")],
-            [InlineKeyboardButton(text="👥  ПРИГЛАСИТЬ ДРУЗЕЙ", callback_data="menu:invite")],
-            [InlineKeyboardButton(text="🏠  ГЛАВНОЕ МЕНЮ", callback_data="menu:home")],
+            [InlineKeyboardButton(text="📚 История", callback_data="menu:history")],
+            [InlineKeyboardButton(text="👥 Пригласить", callback_data="menu:invite")],
+            [InlineKeyboardButton(text="🏠 Главное меню", callback_data="menu:home")],
         ]),
+    )
+    await send_character_voice(
+        callback.message,
+        stats,
+        caption="👤 Твоя статистика. Голос создан с помощью ИИ.",
+        user_id=callback.from_user.id,
+        filename="ded-moroz-profile.mp3",
     )
 
 
