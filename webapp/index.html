@@ -433,6 +433,15 @@
       background:linear-gradient(145deg,rgba(255,255,255,.9),rgba(222,238,255,.57));
       box-shadow:0 14px 30px rgba(76,119,168,.12),inset 0 1px 0 #fff;
     }
+    .local-stt{
+      display:flex;align-items:flex-start;gap:9px;margin:12px 2px 0;padding:10px 12px;
+      border:1px solid rgba(255,255,255,.92);border-radius:16px;
+      background:linear-gradient(145deg,rgba(255,255,255,.58),rgba(229,240,253,.34));
+      color:#7186a1;font-size:10px;line-height:1.45;
+    }
+    .local-stt input{margin:2px 0 0;accent-color:#6799d8;flex:0 0 auto}
+    .local-stt strong{display:block;color:#607fa5;font-size:10px}
+    .local-stt small{display:block;margin-top:3px;color:#95a3b5;font-size:9px}
     .record-preview{margin:10px 0}
     .record-preview audio{width:100%;height:39px}
     .record-actions button{min-width:0}
@@ -704,6 +713,9 @@
     let recordingTimer=null;
     let pendingRecordingBlob=null;
     let pendingRecordingUrl=null;
+    let localSpeechRecognition=null;
+    let localTranscriptParts=[];
+    let localRecognitionError="";
 
     function renderTalk(){
       const history=(appData&&appData.talk_history)||[];
@@ -725,6 +737,7 @@
               '<div class="record-actions" id="preview-actions" hidden><button class="btn secondary" id="record-retry" type="button">↻ Перезаписать</button><button class="btn" id="record-send" type="button">➤ Отправить голос</button></div>'+
             '</div>'+
             '<div class="chat-status" id="chat-status">Нажми на микрофон, чтобы записать сообщение. Перед отправкой можно прослушать запись.</div>'+
+            '<div class="local-stt"><input id="device-stt" type="checkbox"><div><strong>Резервное распознавание браузером</strong><small id="device-stt-hint">По желанию: если серверное распознавание недоступно, можно попробовать распознавание речи устройством. Аудио может обрабатываться сервисом браузера.</small></div></div>'+
             '<div class="chat-tools"><button id="chat-reset" type="button">Очистить историю разговора</button></div>'+
           '</div></div>');
       const list=document.getElementById("chat-list");list.scrollTop=list.scrollHeight;
@@ -740,6 +753,9 @@
       document.getElementById("record-send").addEventListener("click",sendRecordedVoice);
       document.getElementById("record-cancel").addEventListener("click",cancelRecording);
       document.getElementById("record-retry").addEventListener("click",()=>{cancelRecording();toggleRecording();});
+      const deviceStt=document.getElementById("device-stt");
+      const Recognition=window.SpeechRecognition||window.webkitSpeechRecognition;
+      if(!Recognition){deviceStt.disabled=true;document.getElementById("device-stt-hint").textContent="Резервное распознавание не поддерживается в этом Telegram WebView.";}
       document.getElementById("chat-reset").addEventListener("click",async()=>{
         if(!confirm("Очистить историю разговора с Дедом Морозом?"))return;
         try{await api("chat-reset");appData.talk_history=[];renderTalk();showToast("История очищена.");}
@@ -784,8 +800,34 @@
         appendBubble("assistant",result.reply,result.audio);
         setChatStatus(result.voice_error||"Ответ готов. Я рядом — можешь продолжать разговор.",!!result.voice_error);
         appData.talk_history=result.history||[];
-      }catch(e){setChatStatus(e.message,true);showToast(e.message);}
+      }catch(e){setChatStatus(e.message,true);showToast(e.message);return false;}
       finally{if(send)send.disabled=false;if(mic)mic.disabled=false;}
+      return true;
+    }
+    function startDeviceSpeechRecognition(){
+      const toggle=document.getElementById("device-stt");
+      const Recognition=window.SpeechRecognition||window.webkitSpeechRecognition;
+      localTranscriptParts=[];localRecognitionError="";localSpeechRecognition=null;
+      if(!toggle||!toggle.checked||!Recognition)return false;
+      try{
+        const recognition=new Recognition();recognition.lang="ru-RU";recognition.continuous=true;
+        recognition.interimResults=false;recognition.maxAlternatives=1;
+        recognition.onresult=event=>{
+          for(let i=event.resultIndex;i<event.results.length;i++){
+            if(event.results[i].isFinal){
+              const value=event.results[i][0]&&event.results[i][0].transcript;
+              if(value)localTranscriptParts.push(value.trim());
+            }
+          }
+        };
+        recognition.onerror=event=>{localRecognitionError=event.error||"recognition-error";};
+        recognition.start();localSpeechRecognition=recognition;return true;
+      }catch(e){localRecognitionError=String(e);return false;}
+    }
+    function stopDeviceSpeechRecognition(abort=false){
+      if(!localSpeechRecognition)return;
+      try{if(abort)localSpeechRecognition.abort();else localSpeechRecognition.stop();}catch(e){}
+      localSpeechRecognition=null;
     }
     async function toggleRecording(){
       if(recording){finishRecording();return;}
@@ -828,6 +870,7 @@
           setChatStatus("Прослушай запись. Если всё хорошо — отправь её Деду Морозу.");
         };
         mediaRecorder.start(250);recording=true;recordingStartedAt=Date.now();
+        const localSttStarted=startDeviceSpeechRecognition();
         const dock=document.getElementById("recording-dock");if(dock)dock.classList.add("active");
         const preview=document.getElementById("record-preview");if(preview)preview.hidden=true;
         const wave=document.getElementById("record-wave");if(wave)wave.hidden=false;
@@ -839,7 +882,7 @@
         clearInterval(recordingTimer);recordingTimer=setInterval(()=>{
           if(timer){const seconds=Math.floor((Date.now()-recordingStartedAt)/1000);timer.textContent=String(Math.floor(seconds/60)).padStart(2,"0")+":"+String(seconds%60).padStart(2,"0");}
         },250);
-        setChatStatus("Говори спокойно — я слушаю. Нажми «Готово», когда закончишь.");
+        setChatStatus(localSttStarted?"Говори спокойно — я слушаю. Резервное распознавание устройства включено.":"Говори спокойно — я слушаю. Нажми «Готово», когда закончишь.");
       }catch(e){
         if(mediaStream){mediaStream.getTracks().forEach(t=>t.stop());mediaStream=null;}
         setChatStatus("Не удалось включить микрофон. Разреши доступ к микрофону в Telegram.",true);
@@ -848,12 +891,14 @@
     function finishRecording(){
       if(!recording||!mediaRecorder)return;
       discardRecording=false;recording=false;clearInterval(recordingTimer);recordingTimer=null;
+      stopDeviceSpeechRecognition(false);
       const mic=document.getElementById("mic");if(mic){mic.classList.remove("recording");mic.textContent="🎙";}
       if(mediaRecorder.state!=="inactive")mediaRecorder.stop();
     }
     function cancelRecording(){
       if(recording&&mediaRecorder){
         discardRecording=true;recording=false;clearInterval(recordingTimer);recordingTimer=null;
+        stopDeviceSpeechRecognition(true);
         if(mediaRecorder.state!=="inactive")mediaRecorder.stop();
       }else{
         clearPendingRecording();
@@ -870,6 +915,7 @@
     function stopRecording(discard=true){
       if(recording&&mediaRecorder){
         discardRecording=discard;recording=false;clearInterval(recordingTimer);recordingTimer=null;
+        stopDeviceSpeechRecognition(true);
         if(mediaRecorder.state!=="inactive")mediaRecorder.stop();
       }
       if(discard){
@@ -887,7 +933,15 @@
         const base64=await blobToBase64(blob);
         clearPendingRecording();
         const dock=document.getElementById("recording-dock");if(dock)dock.classList.remove("active");
-        await sendChat({audio:base64,mimeType:mime});
+        const sent=await sendChat({audio:base64,mimeType:mime});
+        const deviceTranscript=localTranscriptParts.join(" ").trim();
+        if(!sent&&deviceTranscript){
+          setChatStatus("Серверное распознавание недоступно. Отправляю текст, распознанный браузером.");
+          await sendChat({text:deviceTranscript});
+        }else if(!sent&&localRecognitionError){
+          setChatStatus("Распознавание недоступно: "+localRecognitionError+". Попробуй написать сообщение текстом.",true);
+        }
+        localTranscriptParts=[];localRecognitionError="";
       }catch(e){setChatStatus("Не удалось подготовить запись. Попробуй ещё раз.",true);}
     }
     async function blobToBase64(blob){
