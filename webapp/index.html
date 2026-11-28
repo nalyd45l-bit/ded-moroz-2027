@@ -204,6 +204,8 @@
         <button class="tile lilac" data-open="voices"><span class="icon">🎭</span><strong>Голоса героев</strong><small>Выбери голос и послушай пробу</small></button>
         <button class="tile mint" data-open="daily"><span class="icon">🔔</span><strong>Почта каждый день</strong><small>Утренние послания и аудио</small></button>
         <button class="tile warm" data-open="parents"><span class="icon">👨‍👩‍👧</span><strong>Родителям</strong><small>Правила и участие в акции</small></button>
+        <button class="tile" data-open="welcome"><span class="icon">🎞️</span><strong>Приветственное видео</strong><small>Посмотри приветствие резиденции</small></button>
+        <button class="tile mint" data-open="invite"><span class="icon">👥</span><strong>Пригласить друзей</strong><small>Поделись новогодней магией</small></button>
       </section>
       <p class="disclaimer">Голоса и изображения создаются искусственным интеллектом. Не отправляй пароли, адреса, телефоны и другие личные данные.</p>
       <p class="signature">С теплом, Дед Мороз и Снегурочка ❄️</p>
@@ -301,6 +303,8 @@
       if(action==="voices"){renderVoices();return;}
       if(action==="daily"){renderDaily();return;}
       if(action==="parents"){renderParents();return;}
+      if(action==="welcome"){renderWelcome();return;}
+      if(action==="invite"){renderInvite();return;}
       if(action==="history"){renderHistory();return;}
       if(action==="profile"){renderProfile();return;}
       goHome();
@@ -314,11 +318,17 @@
         '<div class="panel"><div class="chat-list" id="chat-list">'+bubbles+'</div>'+
         '<div class="chat-compose"><textarea class="field" id="chat-text" rows="1" placeholder="Напиши сообщение…"></textarea>'+
         '<button class="mic" id="mic" title="Записать голосовое">🎙️</button><button class="btn" id="chat-send">➤</button></div>'+
+        '<button class="btn secondary full" id="chat-reset">🧹 Очистить историю разговора</button>'+
         '<div class="status" id="chat-status">Голосовые записи распознаются через подключённый OpenAI или Gemini API.</div></div>');
       const list=document.getElementById("chat-list");list.scrollTop=list.scrollHeight;
       document.getElementById("chat-send").addEventListener("click",()=>sendChatText());
       document.getElementById("chat-text").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();sendChatText();}});
       document.getElementById("mic").addEventListener("click",toggleRecording);
+      document.getElementById("chat-reset").addEventListener("click",async()=>{
+        if(!confirm("Очистить историю разговора с Дедом Морозом?"))return;
+        try{await api("chat-reset");appData.talk_history=[];renderTalk();showToast("История разговора очищена.");}
+        catch(e){showToast(e.message);}
+      });
     }
     function appendBubble(role,text,audio){
       const list=document.getElementById("chat-list");if(!list)return;
@@ -507,6 +517,43 @@
         catch(e){showToast(e.message);}finally{setBusy(btn,false);}
       });
     }
+    function renderInvite(){
+      setScreen("Пригласить друзей","Поделись новогодней магией",
+        '<div class="panel"><div class="characters"><div class="character">🎅🏻</div><div class="character snowmaiden">👸🏻</div></div>'+
+        '<h3>Твоя новогодняя команда</h3><p class="hint">Пригласи друзей в резиденцию. Когда они впервые откроют бота по твоей ссылке, приглашение засчитается.</p>'+
+        '<button class="btn full" id="invite-go">🔗 Получить ссылку-приглашение</button><div id="invite-result"></div></div>');
+      document.getElementById("invite-go").addEventListener("click",async()=>{
+        const btn=document.getElementById("invite-go"),out=document.getElementById("invite-result");setBusy(btn,true);
+        try{
+          const r=await api("invite");
+          out.innerHTML='<div class="result">👥 Друзей пришло по твоей ссылке: <b>'+esc(r.referrals)+'</b><br><br>'+
+            '<input class="field" id="invite-link" readonly value="'+esc(r.link)+'">'+
+            '<button class="btn secondary full" id="invite-copy">📋 Скопировать ссылку</button>'+
+            '<button class="btn full" id="invite-share">📤 Поделиться приглашением</button></div>';
+          document.getElementById("invite-copy").addEventListener("click",async()=>{
+            const field=document.getElementById("invite-link");
+            try{await navigator.clipboard.writeText(r.link);showToast("Ссылка скопирована!");}
+            catch(e){field.focus();field.select();document.execCommand("copy");showToast("Ссылка скопирована!");}
+          });
+          document.getElementById("invite-share").addEventListener("click",()=>{
+            const share="https://t.me/share/url?text="+encodeURIComponent(r.text)+"&url="+encodeURIComponent(r.link);
+            if(tg&&tg.openTelegramLink)tg.openTelegramLink(share);else window.open(share,"_blank");
+          });
+        }catch(e){showToast(e.message);}finally{setBusy(btn,false);}
+      });
+    }
+    function renderWelcome(){
+      setScreen("Приветствие резиденции","Видео от Деда Мороза и Снегурочки",
+        '<div class="panel"><p class="hint">Посмотри приветственное видео, которое загрузил администратор резиденции.</p>'+
+        '<button class="btn full" id="welcome-go">🎬 Открыть приветственное видео</button><div id="welcome-result" class="media-result"></div></div>');
+      document.getElementById("welcome-go").addEventListener("click",async()=>{
+        const btn=document.getElementById("welcome-go"),out=document.getElementById("welcome-result");setBusy(btn,true,"Загружаем видео…");
+        try{const r=await api("welcome-video");out.innerHTML='<video controls playsinline preload="metadata" src="data:video/mp4;base64,'+r.video+'"></video>';}
+        catch(e){out.innerHTML='<div class="result">'+esc(e.message)+'</div>';}
+        finally{setBusy(btn,false);}
+      });
+    }
+
     function renderHistory(){
       const rows=(appData&&appData.history)||[];
       const body=rows.length?rows.map((r,i)=>'<div class="panel"><h3>'+(i+1)+'. '+esc(r.mode||"Предсказание")+'</h3><p class="hint">'+esc(new Date(Number(r.created_at)*1000).toLocaleDateString("ru-RU"))+'</p><div class="result">'+esc(r.prediction)+'</div></div>').join(""):
