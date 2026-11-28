@@ -1,0 +1,190 @@
+"""AI provider adapter for Ded Moroz 2027.
+
+OpenAI API is optional: without an API key the bot keeps working with safe local
+templates, while AI images and generated audio remain disabled.
+"""
+import asyncio
+import base64
+import json
+import logging
+import os
+from typing import Optional
+
+OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "").strip()
+OPENAI_TEXT_MODEL = os.getenv("OPENAI_TEXT_MODEL", "gpt-5.5").strip()
+OPENAI_IMAGE_MODEL = os.getenv("OPENAI_IMAGE_MODEL", "gpt-image-2.6-flare").strip()
+OPENAI_REALTIME_MODEL = os.getenv("OPENAI_REALTIME_MODEL", "gpt-realtime-2.1-mini").strip()
+
+_TEXT_CLIENT = None
+_IMAGE_CLIENT = None
+
+
+def has_openai() -> bool:
+    return bool(OPENAI_API_KEY)
+
+
+def _client():
+    global _TEXT_CLIENT
+    if not OPENAI_API_KEY:
+        raise RuntimeError("OPENAI_API_KEY is not configured")
+    if _TEXT_CLIENT is None:
+        from openai import OpenAI
+        _TEXT_CLIENT = OpenAI(api_key=OPENAI_API_KEY, timeout=75.0, max_retries=1)
+    return _TEXT_CLIENT
+
+
+def _generate_text_sync(prompt: str, instructions: str) -> str:
+    response = _client().responses.create(
+        model=OPENAI_TEXT_MODEL,
+        instructions=instructions[:8000],
+        input=prompt[:12000],
+        max_output_tokens=700,
+    )
+    text = (getattr(response, "output_text", None) or "").strip()
+    if not text:
+        raise RuntimeError("OpenAI returned an empty text response")
+    return text
+
+
+async def generate_text(prompt: str, instructions: str) -> tuple[str, str]:
+    text = await asyncio.wait_for(
+        asyncio.to_thread(_generate_text_sync, prompt, instructions),
+        timeout=80,
+    )
+    return text, OPENAI_TEXT_MODEL
+
+
+def _generate_image_sync(prompt: str, reference_image: Optional[bytes] = None) -> bytes:
+    client = _client()
+    if reference_image:
+        result = client.images.edit(
+            model=OPENAI_IMAGE_MODEL,
+            image=("reference.jpg", reference_image, "image/jpeg"),
+            prompt=prompt[:12000],
+            size="1024x1536",
+            quality="medium",
+            output_format="png",
+        )
+    else:
+        result = client.images.generate(
+            model=OPENAI_IMAGE_MODEL,
+            prompt=prompt[:12000],
+            size="1024x1536",
+            quality="medium",
+            output_format="png",
+        )
+    items = getattr(result, "data", None) or []
+    encoded = getattr(items[0], "b64_json", None) if items else None
+    if not encoded:
+        raise RuntimeError("OpenAI image API returned no image bytes")
+    return base64.b64decode(encoded)
+
+
+async def generate_image(prompt: str, reference_image: Optional[bytes] = None) -> bytes:
+    return await asyncio.wait_for(
+        asyncio.to_thread(_generate_image_sync, prompt, reference_image),
+        timeout=150,
+    )
+
+
+def _pcm_to_mp3(pcm: bytes) -> bytes:
+    import lameenc
+    encoder = lameenc.Encoder()
+    encoder.set_bit_rate(96)
+    encoder.set_in_sample_rate(24000)
+    encoder.set_channels(1)
+    encoder.set_quality(5)
+    return encoder.encode(pcm) + encoder.flush()
+
+
+async def generate_voice_mp3(text: str, voice: str = "marin", instructions: str = "") -> bytes:
+    """Create a short Russian voice note using the current Realtime audio API."""
+    if not OPENAI_API_KEY:
+        raise RuntimeError("OPENAI_API_KEY is not configured")
+    import websockets
+
+    allowed = {"alloy", "ash", "ballad", "coral", "echo", "sage", "shimmer", "verse", "marin", "cedar"}
+    voice = voice if voice in allowed else "marin"
+    uri = f"wss://api.openai.com/v1/realtime?model={OPENAI_REALTIME_MODEL}"
+    headers = {"Authorization": f"Bearer {OPENAI_API_KEY}"}
+    audio = bytearray()
+
+    async with websockets.connect(
+        uri,
+        additional_headers=headers,
+        open_timeout=25,
+        close_timeout=5,
+        max_size=25_000_000,
+    ) as ws:
+        # Wait until the Realtime session is ready.
+        while True:
+            event = json.loads(await asyncio.wait_for(ws.recv(), timeout=25))
+            if event.get("type") == "error":
+                raise RuntimeError(event.get("error", {}).get("message", "Realtime session error"))
+            if event.get("type") == "session.created":
+                break
+
+        await ws.send(json.dumps({
+            "type": "session.update",
+            "session": {
+                "type": "realtime",
+                "model": OPENAI_REALTIME_MODEL,
+                "output_modalities": ["audio"],
+                "audio": {
+                    "output": {
+                        "format": {"type": "audio/pcm", "rate": 24000},
+                        "voice": voice,
+                    }
+                },
+                "instructions": (
+                    "Speak Russian naturally as a warm, kind, theatrical New Year storyteller. "
+                    "Clear pronunciation, friendly smile in the voice, moderate pace. "
+                    "This is an AI-generated fictional Santa-style character, not a real person. "
+                    + (instructions or "")
+                )[:3000],
+            },
+        }))
+
+        while True:
+            event = json.loads(await asyncio.wait_for(ws.recv(), timeout=25))
+            if event.get("type") == "error":
+                raise RuntimeError(event.get("error", {}).get("message", "Realtime configuration error"))
+            if event.get("type") == "session.updated":
+                break
+
+        await ws.send(json.dumps({
+            "type": "conversation.item.create",
+            "item": {
+                "type": "message",
+                "role": "user",
+                "content": [{"type": "input_text", "text": text[:1800]}],
+            },
+        }))
+        await ws.send(json.dumps({
+            "type": "response.create",
+            "response": {"output_modalities": ["audio"]},
+        }))
+
+        completed = False
+        for _ in range(600):
+            event = json.loads(await asyncio.wait_for(ws.recv(), timeout=35))
+            kind = event.get("type")
+            if kind == "response.output_audio.delta":
+                audio.extend(base64.b64decode(event.get("delta", "")))
+            elif kind == "error":
+                raise RuntimeError(event.get("error", {}).get("message", "Realtime audio error"))
+            elif kind == "response.done":
+                response = event.get("response", {})
+                if response.get("status") != "completed":
+                    raise RuntimeError(f"Realtime audio ended with status {response.get('status')}")
+                completed = True
+                break
+
+        if not completed or not audio:
+            raise RuntimeError("Realtime API did not return a complete audio message")
+
+    return await asyncio.to_thread(_pcm_to_mp3, bytes(audio))
+
+
+def openai_image_model_name() -> str:
+    return OPENAI_IMAGE_MODEL
