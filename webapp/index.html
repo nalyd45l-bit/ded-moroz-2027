@@ -755,7 +755,7 @@
         appData.talk_history=result.history||[];
       }catch(e){
         if(userBubble)userBubble.remove();
-        setChatStatus(e.message,true);showToast(e.message);return false;
+        setChatStatus(e.message,true);return false;
       }finally{if(send)send.disabled=false;if(mic)mic.disabled=false;}
       return true;
     }
