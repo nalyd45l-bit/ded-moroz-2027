@@ -653,6 +653,39 @@ def _render_video_bytes(image_data: bytes, audio_data: bytes) -> bytes:
     return video_data
 
 
+def _merge_video_audio(video_data: bytes, audio_data: bytes) -> bytes:
+    """Replace generated-video audio with the selected Santa voice track."""
+    with tempfile.TemporaryDirectory(prefix="dedmoroz-ai-video-") as temp_dir:
+        root = Path(temp_dir)
+        video_path = root / "ai-video.mp4"
+        audio_path = root / ("voice.wav" if audio_data.startswith(b"RIFF") else "voice.mp3")
+        output_path = root / "greeting.mp4"
+        video_path.write_bytes(video_data)
+        audio_path.write_bytes(audio_data)
+        import imageio_ffmpeg
+        ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
+        command = [
+            ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
+            "-stream_loop", "-1", "-i", str(video_path),
+            "-i", str(audio_path),
+            "-map", "0:v:0", "-map", "1:a:0",
+            "-c:v", "libx264", "-preset", "ultrafast", "-crf", "27",
+            "-c:a", "aac", "-b:a", "128k", "-shortest", "-t", "15",
+            "-movflags", "+faststart", str(output_path),
+        ]
+        completed = subprocess.run(
+            command, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            timeout=90, check=False,
+        )
+        if completed.returncode != 0 or not output_path.is_file():
+            detail = completed.stderr.decode("utf-8", errors="replace")[-800:]
+            raise RuntimeError("Could not add Santa voice to AI video: " + detail)
+        result = output_path.read_bytes()
+    if not result or len(result) > 18 * 1024 * 1024:
+        raise RuntimeError("AI video output is empty or too large")
+    return result
+
+
 async def video(request: web.Request) -> web.Response:
     data = await _payload(request)
     try:
@@ -678,9 +711,8 @@ async def video(request: web.Request) -> web.Response:
         "No text, no watermark, no logos, no real person likeness. "
         "Greeting theme: " + message[:MAX_VIDEO_PROMPT]
     )
-    spoken = ("Хо-хо-хо! " + message[:220] +
-              " Пусть 2027 год принесёт тебе радость, тепло и много добрых чудес. "
-              "С Новым годом! Твой Дед Мороз.")
+    spoken = ("Хо-хо-хо! " + message[:120] +
+              " Пусть 2027 год будет счастливым. С Новым годом!")
     try:
         image_task = ai_provider.generate_image(
             visual_prompt, reference_image=None,
@@ -691,7 +723,32 @@ async def video(request: web.Request) -> web.Response:
             safety_identifier=santa.user_safety_identifier(user_id),
         )
         image_data, audio_data = await asyncio.gather(image_task, audio_task)
-        video_data = await asyncio.to_thread(_render_video_bytes, image_data, audio_data)
+        video_mode = "animated-image"
+        video_data = None
+        if ai_provider.has_gemini():
+            try:
+                motion_prompt = (
+                    "Create a beautiful 6-second vertical 9:16 cinematic New Year greeting video "
+                    "from this reference image. Add gentle natural motion: softly falling snow, "
+                    "twinkling warm lights, subtle movement in the winter scene and a slow cinematic "
+                    "camera push-in. Keep the friendly fictional Santa and Snow Maiden consistent. "
+                    "No text, no subtitles, no logos, no watermark, no spoken audio."
+                )
+                generated_video = await ai_provider.generate_video_from_image(
+                    motion_prompt, image_data, duration="6s",
+                    resolution="720p", aspect_ratio="9:16",
+                )
+                video_data = await asyncio.to_thread(
+                    _merge_video_audio, generated_video, audio_data,
+                )
+                video_mode = "gemini-ai-video"
+            except Exception as exc:
+                logging.warning(
+                    "Gemini Omni video unavailable; using animated-image fallback: %s",
+                    str(exc)[:220],
+                )
+        if video_data is None:
+            video_data = await asyncio.to_thread(_render_video_bytes, image_data, audio_data)
         today = datetime.now(timezone.utc).date().isoformat()
         santa.db.execute(
             "INSERT INTO miniapp_usage(user_id,usage_date,videos) VALUES(?,?,1) "
@@ -705,7 +762,11 @@ async def video(request: web.Request) -> web.Response:
             "ok": True,
             "video": base64.b64encode(video_data).decode("ascii"),
             "mimeType": "video/mp4",
-            "message": "Твоё видеопоздравление готово!",
+            "mode": video_mode,
+            "message": (
+                "Готово! Создано настоящее AI-видео." if video_mode == "gemini-ai-video"
+                else "Готово! Создана видеооткрытка с плавным движением и голосом."
+            ),
         })
     except Exception as exc:
         logging.exception("Mini App video greeting failed for %s", user_id)
