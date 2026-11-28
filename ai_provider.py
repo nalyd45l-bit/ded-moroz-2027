@@ -12,7 +12,7 @@ import io
 import wave
 import urllib.error
 import urllib.request
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 import subprocess
 import time
 from typing import Optional
@@ -193,7 +193,7 @@ def _generate_gemini_image_sync(
 
 
 def _get_gemini_interaction(interaction_id: str, timeout: int = 300) -> dict:
-    safe_id = urllib.parse.quote(interaction_id, safe="")
+    safe_id = quote(interaction_id, safe="")
     request = urllib.request.Request(
         f"https://generativelanguage.googleapis.com/v1beta/interactions/{safe_id}",
         headers={"x-goog-api-key": GEMINI_API_KEY},
