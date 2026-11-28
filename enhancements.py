@@ -38,7 +38,19 @@ except Exception:  # local templates remain available if the optional provider i
 
 TZ_NAME = os.getenv("BOT_TIMEZONE", "Europe/Berlin")
 TZ = ZoneInfo(TZ_NAME)
-SHEET_ID = os.getenv("GOOGLE_SHEET_ID", "").strip()
+SHEET_ID = os.getenv("GOOGLE_SHEET_ID", "15TBgy-PU0Kh9B-hh1PN8oo3qrfM_gsIa5nLKDtRbuOU").strip()
+SHEET_HEADERS = [
+    "Дата и время",
+    "Ник Telegram",
+    "Имя в Telegram",
+    "Telegram ID",
+    "Город",
+    "Желаемый подарок (первая строка письма)",
+    "Полное письмо Деду Морозу",
+    "Подтверждение 18+ и согласие с правилами",
+    "Статус заявки",
+    "Статус синхронизации",
+]
 DAILY_MESSAGE_TIME = os.getenv("DAILY_MESSAGE_TIME", "10:00")
 CONTEST_DEADLINE = os.getenv("CONTEST_DEADLINE", "2026-12-24T23:59:59")
 CONTEST_DRAW_AT = os.getenv("CONTEST_DRAW_AT", "2026-12-25T10:00:00")
@@ -192,8 +204,12 @@ def _verify_google_sheet():
     response = session.get(_sheet_range_url("'Заявки'!A1:J1"), timeout=20)
     response.raise_for_status()
     values = response.json().get("values", [])
-    if not values or len(values[0]) < 10:
-        raise RuntimeError("The 'Заявки' sheet does not contain the expected 10-column header")
+    if not values or values[0][:len(SHEET_HEADERS)] != SHEET_HEADERS:
+        actual = values[0] if values else []
+        raise RuntimeError(
+            "Лист «Заявки»: заголовки не совпадают с шаблоном. "
+            f"Ожидалось: {SHEET_HEADERS}; найдено: {actual}"
+        )
     return values[0]
 
 
@@ -454,8 +470,15 @@ async def _perform_draw(bot, db):
         return {"status": "not_due", "draw_at": draw_at}
     if _setting(db, "contest_open", "0") == "1" and now <= deadline:
         return {"status": "still_open"}
+    # A participant enters the draw only after the row is confirmed in Google Sheets.
+    await sync_pending_entries(db)
+    pending = db.execute(
+        "SELECT COUNT(*) AS n FROM parent_entries WHERE status='eligible' AND sheet_synced=0"
+    ).fetchone()["n"]
+    if pending:
+        return {"status": "sync_pending", "pending": pending}
     entries = db.execute(
-        "SELECT * FROM parent_entries WHERE status='eligible' ORDER BY id"
+        "SELECT * FROM parent_entries WHERE status='eligible' AND sheet_synced=1 ORDER BY id"
     ).fetchall()
     if not entries:
         return {"status": "empty"}
@@ -560,6 +583,19 @@ async def daily_dispatch_loop(bot, db, admin_ids):
                                 await bot.send_message(admin_id, admin_text, parse_mode="HTML")
                             except Exception:
                                 logging.exception("Could not send automatic draw summary to admin %s", admin_id)
+                    elif draw_result["status"] == "sync_pending":
+                        if _setting(db, "contest_sync_warning_sent", "0") != "1":
+                            _set_setting(db, "contest_sync_warning_sent", "1")
+                            for admin_id in admin_ids:
+                                try:
+                                    await bot.send_message(
+                                        admin_id,
+                                        "⚠️ Автоматический розыгрыш ожидает синхронизации: "
+                                        f"{draw_result['pending']} заявок ещё не подтверждены в Google Таблице. "
+                                        "Проверьте /sheetcheck и /syncsheet."
+                                    )
+                                except Exception:
+                                    logging.exception("Could not send pending-sync warning to admin %s", admin_id)
                     elif draw_result["status"] == "empty":
                         _set_setting(db, "contest_empty_draw_checked", "1")
                         for admin_id in admin_ids:
@@ -619,26 +655,58 @@ def register_enhancements(dp, bot, db, admin_ids, is_admin):
         await callback.answer()
         await state.clear()
         if not _contest_is_open(db):
+            text = (
+                "🎁 <b>НОВОГОДНЯЯ МЕЧТА ДЛЯ РОДИТЕЛЕЙ</b>\n\n"
+                "Хотите добавить немного новогоднего волшебства в свою семью? "
+                "Дед Мороз готовит отдельную бесплатную акцию для совершеннолетних родителей и опекунов.\n\n"
+                "Можно будет написать о своей мечте и указать желаемый подарок. "
+                "Один участник получит именно тот подарок, который укажет в письме. "
+                "Для заявки понадобятся только город и письмо — без адреса, телефона "
+                "и личных данных ребёнка.\n\n"
+                "📮 <b>Приём заявок пока не открыт.</b> Мы откроем форму после публикации "
+                "полных правил и окончательной проверки таблицы заявок. Загляните сюда немного позже! ❤️"
+            )
+            if is_admin(callback.from_user.id):
+                missing = []
+                if not CONTEST_RULES_URL.startswith("https://"):
+                    missing.append("CONTEST_RULES_URL — публичные HTTPS-правила")
+                if not CONTEST_ORGANIZER:
+                    missing.append("CONTEST_ORGANIZER — организатор")
+                if not CONTEST_DELIVERY_AREA:
+                    missing.append("CONTEST_DELIVERY_AREA — территория доставки")
+                if not os.getenv("GOOGLE_SERVICE_ACCOUNT_JSON", "").strip():
+                    missing.append("GOOGLE_SERVICE_ACCOUNT_JSON — ключ доступа к Google Sheets")
+                if _setting(db, "contest_open", "0") != "1":
+                    missing.append("после настройки запустить /opencontest")
+                text += (
+                    "\n\n⚙️ <b>Для администратора:</b>\n"
+                    + ("\n".join("• " + html.escape(item) for item in missing) if missing else
+                       "Настройки заполнены. Проверьте таблицу командой /sheetcheck, затем /opencontest.")
+                )
             await callback.message.answer(
-                "💌 <b>ПОЧТА ДЕДА МОРОЗА ДЛЯ РОДИТЕЛЕЙ</b>\n\n"
-                "Сейчас идёт подготовка новогодней акции. Когда организатор опубликует "
-                "полные правила, почта откроется. Загляни чуть позже! 🎄",
+                text,
                 parse_mode="HTML",
                 reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-                    [InlineKeyboardButton(text="🏠  ГЛАВНОЕ МЕНЮ", callback_data="menu:home")]
+                    [InlineKeyboardButton(text="👨‍👩‍👧 Информация для родителей", callback_data="menu:parents_info")],
+                    [InlineKeyboardButton(text="📣 Пригласить родителей", callback_data="menu:invite")],
+                    [InlineKeyboardButton(text="🏠 Главное меню", callback_data="menu:home")],
                 ]),
             )
             return
+        deadline = _parse_local(CONTEST_DEADLINE).strftime("%d.%m.%Y в %H:%M")
+        draw_at = _parse_local(CONTEST_DRAW_AT).strftime("%d.%m.%Y в %H:%M")
         await callback.message.answer(
-            "💌 <b>ТАЙНАЯ ПОЧТА ДЛЯ РОДИТЕЛЕЙ</b>\n\n"
-            "В этом году Дед Мороз исполнит одну новогоднюю мечту: победитель получит "
-            "подарок, который сам укажет в письме. Фиксированного денежного лимита нет. 🎁\n\n"
-            "Участие бесплатное. Одна заявка от одного Telegram-аккаунта. "
-            "Приём до 24 декабря 2026 года, результаты — 25 декабря 2026 года.\n\n"
+            "🎁 <b>ПОЧТА ДЕДА МОРОЗА: ПОДАРОК ДЛЯ ОДНОЙ СЕМЬИ</b>\n\n"
+            "Приём заявок открыт! Если вы родитель или опекун и вам уже исполнилось 18 лет, "
+            "расскажите Деду Морозу о своей новогодней мечте. Один победитель получит "
+            "подарок, который сам укажет в письме. Участие бесплатное. ❤️\n\n"
+            "📮 До: <b>" + deadline + "</b> (время Германии).\n"
+            "🏆 Розыгрыш: <b>" + draw_at + "</b> (время Германии).\n"
             + f"Организатор: <b>{html.escape(CONTEST_ORGANIZER)}</b>. Территория доставки: <b>{html.escape(CONTEST_DELIVERY_AREA)}</b>.\n\n"
-            + (f"📜 <a href=\"{CONTEST_RULES_URL}\">Полные правила акции</a>\n\n" if CONTEST_RULES_URL else "")
-            + "Раздел только для совершеннолетних родителей или опекунов. "
-            "Не отправляйте имя ребёнка, адрес, телефон, школу или другие личные данные.",
+            + (f"📜 <a href=\"{CONTEST_RULES_URL}\">Полные правила и условия</a>\n\n" if CONTEST_RULES_URL else "")
+            + "Для заявки нужны только город и письмо с конкретным подарком. "
+            "Не указывайте имя ребёнка, адрес, телефон, школу и другие личные данные. "
+            "Одна заявка от одного совершеннолетнего родителя/опекуна.",
             parse_mode="HTML",
             disable_web_page_preview=True,
             reply_markup=_parent_mail_keyboard(),
@@ -698,6 +766,15 @@ def register_enhancements(dp, bot, db, admin_ids, is_admin):
         if len(letter) < 12:
             await message.answer("Письмо получилось совсем коротким. Напишите хотя бы пару предложений и укажите подарок первой строкой.")
             return
+        first_line = letter.splitlines()[0].strip()
+        if not re.match(r"^подарок\s*:\s*\S.{1,100}$", first_line, re.I):
+            await message.answer(
+                "🎁 Чтобы подарок точно попал в таблицу, начните письмо с отдельной первой строки в формате:\n"
+                "<code>Подарок: велосипед</code>\n\n"
+                "Затем с новой строки напишите само письмо. Можно надиктовать голосом.",
+                parse_mode="HTML",
+            )
+            return
         if len(letter) > 1600:
             await message.answer("Письмо слишком длинное. Пожалуйста, сократите его до 1600 символов.")
             return
@@ -733,15 +810,35 @@ def register_enhancements(dp, bot, db, admin_ids, is_admin):
 
         await state.clear()
         synced = await _sync_entry(db, entry_id)
-        sync_note = "" if synced else "\n\n<i>Заявка сохранена в резиденции; синхронизация с таблицей ожидает настройки Google Sheets.</i>"
+        if synced:
+            confirmation = (
+                "🎅 <b>ВАШЕ ПИСЬМО ПОЛУЧЕНО И ЗАРЕГИСТРИРОВАНО!</b>\n\n"
+                "Я бережно записал вашу мечту в волшебную книгу, а заявка уже появилась "
+                "в Google Таблице организатора. 🎁\n\n"
+                "Результат розыгрыша будет отправлен вам сюда в Telegram в указанную "
+                "в правилах дату. Спасибо за доверие и новогоднее настроение! ❤️"
+            )
+        else:
+            confirmation = (
+                "📨 <b>ПИСЬМО ПОЛУЧЕНО, НО ЗАПИСЬ В ТАБЛИЦУ ЕЩЁ НЕ ПОДТВЕРЖДЕНА</b>\n\n"
+                "Я сохранил письмо в резервной очереди резиденции и повторю отправку "
+                "в Google Таблицу автоматически. Пока запись в таблице не подтверждена, "
+                "участие в розыгрыше не считается зарегистрированным. Пожалуйста, не отправляйте "
+                "вторую заявку — одна заявка на аккаунт. ❤️"
+            )
+            for admin_id in admin_ids:
+                try:
+                    await bot.send_message(
+                        admin_id,
+                        "⚠️ <b>Заявка родителя ожидает Google Sheets</b>\n"
+                        f"ID записи: <code>{entry_id}</code>\n"
+                        "Проверьте /sheetcheck и затем выполните /syncsheet.",
+                        parse_mode="HTML",
+                    )
+                except Exception:
+                    logging.exception("Could not notify admin %s about pending parent sheet sync", admin_id)
         await message.answer(
-            "🎅 <b>ХО-ХО-ХО! ВАШЕ ПИСЬМО ПОЛУЧЕНО!</b>\n\n"
-            "Я бережно записал вашу мечту в свою волшебную книгу. 🎁\n\n"
-            "Ваша заявка зарегистрирована. 25 декабря 2026 года я снова напишу вам "
-            "сюда и сообщу результаты розыгрыша. Возможно, именно ваш подарок отправится "
-            "в путь из моей резиденции!\n\n"
-            "Спасибо за доверие и новогоднее настроение. ❤️"
-            + sync_note,
+            confirmation,
             parse_mode="HTML",
             reply_markup=InlineKeyboardMarkup(inline_keyboard=[
                 [InlineKeyboardButton(text="🎄 В резиденцию", callback_data="menu:home")]
@@ -921,17 +1018,26 @@ def register_enhancements(dp, bot, db, admin_ids, is_admin):
             return
         total = db.execute("SELECT COUNT(*) n FROM parent_entries").fetchone()["n"]
         synced = db.execute("SELECT COUNT(*) n FROM parent_entries WHERE sheet_synced=1").fetchone()["n"]
-        eligible = db.execute("SELECT COUNT(*) n FROM parent_entries WHERE status='eligible'").fetchone()["n"]
+        pending = total - synced
+        eligible = db.execute("SELECT COUNT(*) n FROM parent_entries WHERE status='eligible' AND sheet_synced=1").fetchone()["n"]
         draw = db.execute("SELECT COUNT(*) n FROM contest_draws").fetchone()["n"]
         await message.answer(
             "📊 <b>ПОЧТА ДЕДА МОРОЗА — СТАТИСТИКА</b>\n\n"
-            f"Всего заявок: <b>{total}</b>\n"
-            f"Синхронизировано с Google Sheets: <b>{synced}</b>\n"
-            f"Ожидают синхронизации: <b>{total-synced}</b>\n"
-            f"Допущено к розыгрышу: <b>{eligible}</b>\n"
+            f"Всего сохранено заявок: <b>{total}</b>\n"
+            f"Подтверждено в Google Sheets: <b>{synced}</b>\n"
+            f"Ожидают записи в таблицу: <b>{pending}</b>\n"
+            f"Допущено к розыгрышу (есть в таблице): <b>{eligible}</b>\n"
             f"Розыгрышей проведено: <b>{draw}</b>\n"
-            f"Google Sheets: <b>{'настроен' if SHEET_ID and os.getenv('GOOGLE_SERVICE_ACCOUNT_JSON') else 'не настроен'}</b>",
+            f"Google Sheets ID: <code>{html.escape(SHEET_ID or 'не задан')}</code>\n"
+            f"Ключ сервисного аккаунта: <b>{'указан' if os.getenv('GOOGLE_SERVICE_ACCOUNT_JSON') else 'не указан'}</b>\n\n"
+            "Если есть ожидающие записи: выполните /sheetcheck, затем /syncsheet.",
             parse_mode="HTML",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+                [InlineKeyboardButton(
+                    text="📊 Открыть таблицу заявок",
+                    url=f"https://docs.google.com/spreadsheets/d/{SHEET_ID}/edit",
+                )]
+            ]) if SHEET_ID else None,
         )
 
     @dp.message(Command("opencontest"))
@@ -1036,6 +1142,15 @@ def register_enhancements(dp, bot, db, admin_ids, is_admin):
         if not is_admin(message.from_user.id):
             return
         result = await _perform_draw(bot, db)
+        if result["status"] == "sync_pending":
+            await message.answer(
+                "⏳ Розыгрыш пока не проведён: <b>"
+                + str(result["pending"])
+                + " заявок ещё не подтверждены в Google Таблице.</b>\n"
+                "Проверьте /sheetcheck и /syncsheet. Повторная попытка будет безопасной.",
+                parse_mode="HTML",
+            )
+            return
         if result["status"] == "already_drawn":
             winner = result["winner"]
             await message.answer(
