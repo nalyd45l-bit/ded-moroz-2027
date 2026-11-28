@@ -773,7 +773,7 @@ async def send_character_voice(
     selected = voice_name or get_user_voice(user_id)
     details = VOICE_CATALOG.get(selected, VOICE_CATALOG["Charon"])
     spoken_text = html.unescape(re.sub(r"<[^>]*>", " ", text or ""))
-    spoken_text = re.sub(r"\\s+", " ", spoken_text).strip()
+    spoken_text = re.sub(r"\s+", " ", spoken_text).strip()
     if not spoken_text:
         return False
     try:
