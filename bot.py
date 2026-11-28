@@ -717,7 +717,11 @@ def get_last_prediction(user_id):
     ).fetchone()
 
 
-async def generate_voice_mp3(text, style, voice_name=None):
+def user_safety_identifier(user_id):
+    return hashlib.sha256(f"ded-moroz-2027:{int(user_id)}".encode("utf-8")).hexdigest()
+
+
+async def generate_voice_mp3(text, style, voice_name=None, safety_identifier=None):
     voice_map = {
         "Charon": "cedar",
         "Algenib": "echo",
@@ -730,11 +734,12 @@ async def generate_voice_mp3(text, style, voice_name=None):
         "Sadachbia": "ballad",
         "Sulafat": "cedar",
     }
-    selected = voice_map.get(voice_name or "Charon", "onyx")
+    selected = voice_map.get(voice_name or "Charon", "cedar")
     return await provider_generate_voice_mp3(
         text[:1800],
         voice=selected,
         instructions=style,
+        safety_identifier=safety_identifier,
     )
 
 
@@ -802,7 +807,12 @@ async def send_personal_voice_greeting(message, first_name, personalized=True):
     try:
         voice_name = get_user_voice(user_id)
         voice_style = VOICE_CATALOG[voice_name]["style"]
-        mp3 = await generate_voice_mp3(greeting, voice_style, voice_name)
+        mp3 = await generate_voice_mp3(
+            greeting,
+            voice_style,
+            voice_name,
+            safety_identifier=user_safety_identifier(user_id),
+        )
         await message.answer_voice(
             BufferedInputFile(mp3, filename="ded-moroz-greeting.mp3"),
             caption=f"🎅 Привет, {safe_name}! Это Дед Мороз. Голос создан с помощью ИИ.",
@@ -1462,6 +1472,7 @@ async def process_santa_letter(message: Message, state: FSMContext, letter_text:
                     reply,
                     VOICE_CATALOG[voice_name]["style"],
                     voice_name,
+                    safety_identifier=user_safety_identifier(user_id),
                 )
                 await message.answer_voice(
                     BufferedInputFile(mp3, filename="ded-moroz-letter-reply.mp3"),
@@ -1551,7 +1562,11 @@ async def generate_santa_talk_reply(user_id, user_text):
     )
     if has_openai():
         try:
-            reply, model = await provider_generate_text(prompt, instructions)
+            reply, model = await provider_generate_text(
+                prompt,
+                instructions,
+                safety_identifier=user_safety_identifier(user_id),
+            )
             return reply[:1100], model
         except Exception as exc:
             logging.warning("Santa voice chat text generation failed: %s", str(exc)[:250])
@@ -1596,6 +1611,7 @@ async def process_santa_talk(message: Message, state: FSMContext, user_text: str
                     reply,
                     VOICE_CATALOG[voice_name]["style"],
                     voice_name,
+                    safety_identifier=user_safety_identifier(user_id),
                 )
                 await message.answer_voice(
                     BufferedInputFile(mp3, filename="ded-moroz-voice-reply.mp3"),
@@ -1616,7 +1632,7 @@ async def process_santa_talk(message: Message, state: FSMContext, user_text: str
         active_users.discard(user_id)
 
 
-async def generate_prediction(data, dream_text):
+async def generate_prediction(data, dream_text, user_id=None):
     # No name is collected, stored or sent to the text provider.
     name = "друг"
     mode = (data.get("mode") or "").lower()
@@ -1664,6 +1680,7 @@ async def generate_prediction(data, dream_text):
             return await provider_generate_text(
                 json.dumps(prompt_data, ensure_ascii=False),
                 instructions,
+                safety_identifier=user_safety_identifier(user_id) if user_id else None,
             )
         except Exception as exc:
             logging.warning("OpenAI prediction failed; using local fallback: %s", str(exc)[:250])
@@ -1950,6 +1967,7 @@ async def voice_preview(callback: CallbackQuery):
             sample,
             VOICE_CATALOG[voice_name]["style"],
             voice_name,
+            safety_identifier=user_safety_identifier(user_id),
         )
         await callback.message.answer_voice(
             BufferedInputFile(mp3, filename=f"voice-{voice_name.lower()}.mp3"),
@@ -2492,7 +2510,7 @@ async def run_prediction(message: Message, state: FSMContext, dream_text: str, u
             "✨ Перебираю снежинки и готовлю твоё предсказание.",
             parse_mode="HTML",
         )
-        result, model = await generate_prediction(data, dream_text)
+        result, model = await generate_prediction(data, dream_text, user_id=user_id)
 
         record_successful_generation(user_id, model)
         save_last_prediction(
@@ -2529,6 +2547,7 @@ async def run_prediction(message: Message, state: FSMContext, dream_text: str, u
                     spoken_text,
                     VOICE_CATALOG[voice_name]["style"],
                     voice_name,
+                    safety_identifier=user_safety_identifier(user_id),
                 )
                 await message.answer_voice(
                     BufferedInputFile(mp3, filename="ded-moroz-prediction.mp3"),
@@ -2705,6 +2724,7 @@ async def make_prediction_voice(callback: CallbackQuery):
             spoken_text,
             VOICE_CATALOG[voice_name]["style"],
             voice_name,
+            safety_identifier=user_safety_identifier(user_id),
         )
         await callback.message.answer_voice(
             BufferedInputFile(mp3, filename="ded-moroz-prediction.mp3"),
@@ -2781,9 +2801,7 @@ async def generate_selected_postcard(callback: CallbackQuery, state: FSMContext)
             if not reference_image:
                 raise RuntimeError("Could not download the user's reference photo")
 
-        safety_identifier = hashlib.sha256(
-            f"ded-moroz-2027:{user_id}".encode("utf-8")
-        ).hexdigest()
+        safety_identifier = user_safety_identifier(user_id)
         image_bytes = await generate_postcard_image(
             details,
             style_key,
