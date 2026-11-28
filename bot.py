@@ -1268,8 +1268,7 @@ async def make_prediction_voice(callback: CallbackQuery):
         return
 
     active_media.add(user_id)
-    await callback.answer("🎅 Дед Мороз готовит голосовое послание…")
-    progress = await callback.message.answer("🎙 <b>Дед Мороз настраивает голос…</b>", parse_mode="HTML")
+    progress = None
     name = saved["first_name"] or "друг"
     spoken_text = (
         f"Приветствую тебя, {name}! Я Дед Мороз. "
@@ -1278,6 +1277,8 @@ async def make_prediction_voice(callback: CallbackQuery):
         + " Пусть год будет добрым, счастливым и полным приятных сюрпризов!"
     )
     try:
+        await callback.answer("🎅 Дед Мороз готовит голосовое послание…")
+        progress = await callback.message.answer("🎙 <b>Дед Мороз настраивает голос…</b>", parse_mode="HTML")
         mp3 = await generate_voice_mp3(
             spoken_text,
             "Deep, warm, jolly elderly male storyteller, speaking Russian clearly and expressively, magical New Year atmosphere, gentle humorous pauses, like a kind Father Frost."
@@ -1291,9 +1292,13 @@ async def make_prediction_voice(callback: CallbackQuery):
     except Exception as exc:
         logging.exception("Prediction voice generation failed for user %s", user_id)
         record_generation_error(user_id, exc, TTS_MODEL)
-        await progress.edit_text(
-            "🌨 Не получилось записать голосовое послание. Попробуй немного позже."
-        )
+        if progress:
+            try:
+                await progress.edit_text(
+                    "🌨 Не получилось записать голосовое послание. Попробуй немного позже."
+                )
+            except Exception:
+                logging.exception("Could not update voice-generation status message")
     finally:
         active_media.discard(user_id)
 
@@ -1314,13 +1319,14 @@ async def make_prediction_image(callback: CallbackQuery):
         return
 
     active_media.add(user_id)
-    await callback.answer("✨ Рисую твою открытку…")
-    progress = await callback.message.answer(
-        "🖼 <b>Дед Мороз рисует персональную открытку…</b>\n"
-        "<i>Это может занять немного времени.</i>",
-        parse_mode="HTML",
-    )
+    progress = None
     try:
+        await callback.answer("✨ Рисую твою открытку…")
+        progress = await callback.message.answer(
+            "🖼 <b>Дед Мороз рисует персональную открытку…</b>\n"
+            "<i>Это может занять немного времени.</i>",
+            parse_mode="HTML",
+        )
         image_bytes = await generate_postcard_image(
             saved["first_name"] or "друг",
             saved["mode"] or "Для взрослого",
@@ -1342,9 +1348,13 @@ async def make_prediction_image(callback: CallbackQuery):
     except Exception as exc:
         logging.exception("Postcard image generation failed for user %s", user_id)
         record_generation_error(user_id, exc, IMAGE_MODEL)
-        await progress.edit_text(
-            "🌨 Волшебная кисть сегодня капризничает. Попробуй создать открытку чуть позже."
-        )
+        if progress:
+            try:
+                await progress.edit_text(
+                    "🌨 Волшебная кисть сегодня капризничает. Попробуй создать открытку чуть позже."
+                )
+            except Exception:
+                logging.exception("Could not update postcard-generation status message")
     finally:
         active_media.discard(user_id)
 
