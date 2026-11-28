@@ -1749,7 +1749,16 @@ async def process_santa_talk(message: Message, state: FSMContext, user_text: str
         return
     clean_text = redact_sensitive_text(user_text)
     if not clean_text:
-        await message.answer("🎅 Не расслышал сообщение. Попробуй отправить голосовое ещё раз.")
+        sent = await send_character_voice(
+            message,
+            "🎅 Не расслышал сообщение. Попробуй отправить голосовое ещё раз.",
+            user_id=user_id,
+            filename="ded-moroz-talk-not-heard.mp3",
+            show_caption=False,
+            reply_markup=talk_keyboard(),
+        )
+        if not sent:
+            await message.answer("Не расслышал сообщение. Попробуй отправить голосовое ещё раз.")
         return
     if talk_count_today(user_id) >= TALK_DAILY_LIMIT:
         sent = await send_character_voice(
@@ -1930,7 +1939,16 @@ async def voicecheck_command(message: Message):
 @dp.message(Command("talkreset"))
 async def talk_reset_command(message: Message):
     clear_talk_history(message.from_user.id)
-    await message.answer("🧹 История разговора очищена. Можем начать заново.")
+    sent = await send_character_voice(
+        message,
+        "🧹 История разговора очищена. Можем начать заново. Я готов тебя слушать!",
+        user_id=message.from_user.id,
+        filename="ded-moroz-talk-reset.mp3",
+        show_caption=False,
+        reply_markup=talk_keyboard(),
+    )
+    if not sent:
+        await message.answer("История разговора очищена. Можем начать заново.")
 
 
 @dp.message(Command("help"))
@@ -3013,10 +3031,26 @@ async def voice_question_answer(message: Message, state: FSMContext):
             user_message = "Запись слишком большая. Отправь более короткое голосовое сообщение."
         else:
             user_message = "Не получилось распознать речь. Проверь, что в записи хорошо слышен голос, и попробуй ещё раз."
-        try:
-            await status.edit_text("🌨 " + html.escape(user_message))
-        except Exception:
-            await message.answer("🌨 " + html.escape(user_message))
+        if current_state == TalkForm.active.state and has_openai():
+            try:
+                await status.delete()
+            except Exception:
+                pass
+            sent = await send_character_voice(
+                message,
+                "🌨 " + user_message,
+                user_id=message.from_user.id,
+                filename="ded-moroz-talk-audio-error.mp3",
+                show_caption=False,
+                reply_markup=talk_keyboard(),
+            )
+            if not sent:
+                await message.answer("🌨 " + html.escape(user_message), reply_markup=talk_keyboard())
+        else:
+            try:
+                await status.edit_text("🌨 " + html.escape(user_message))
+            except Exception:
+                await message.answer("🌨 " + html.escape(user_message))
 
 
 @dp.message(TalkForm.active, F.text)
