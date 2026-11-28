@@ -356,12 +356,12 @@ def _offline_glass_postcard(greeting: str, style: str = "classic") -> bytes:
         "funny": ("#d9f0e5", "#fff0d6", "#477c69", "#e0a75c", "#426c5c"),
     }
     top, bottom, accent, gold, ink = palettes.get(style, palettes["classic"])
-    lines = wrap_text(" ".join((greeting or "").split()), width=37, break_long_words=True)[:4]
+    lines = wrap_text(" ".join((greeting or "").split()), width=43, break_long_words=True)[:7]
     if not lines:
         lines = ["С Новым 2027 годом!", "Пусть сбываются мечты!"]
     line_markup = "\n".join(
-        f'<text x="512" y="{970 + index * 48}" text-anchor="middle" '
-        f'font-family="Georgia,serif" font-size="35" fill="{ink}">'
+        f'<text x="512" y="{960 + index * 34}" text-anchor="middle" '
+        f'font-family="Georgia,serif" font-size="26" fill="{ink}">'
         f'{xml_escape(line)}</text>'
         for index, line in enumerate(lines)
     )
