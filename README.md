@@ -84,7 +84,7 @@ GitHub Actions публикует папку `webapp/` через GitHub Pages. 
 | Name | Default | Назначение |
 |---|---|---|
 | `OPENAI_API_KEY` | пусто | API-ключ для AI-текста, изображений и голоса |
-| `OPENAI_TEXT_MODEL` | `gpt-5.5` | Модель текстовой генерации |
+| `OPENAI_TEXT_MODEL` | `gpt-6.2-astra` | Модель текстовой генерации |
 | `OPENAI_IMAGE_MODEL` | `gpt-image-2.6-flare` | Генерация изображений |
 | `OPENAI_REALTIME_MODEL` | `gpt-realtime-2.1-mini` | Генерация голосовых сообщений |
 | `OPENAI_TRANSCRIBE_MODEL` | `gpt-4o-mini-transcribe` | Распознавание голосового ввода во взрослом режиме |
