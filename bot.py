@@ -1140,14 +1140,14 @@ def more_keyboard():
     return InlineKeyboardMarkup(inline_keyboard=[
         [
             InlineKeyboardButton(text="📖 Сказка", callback_data="menu:story"),
-            InlineKeyboardButton(text="😂 Рассмеши меня", callback_data="menu:joke"),
+            InlineKeyboardButton(text="😂 Шутка", callback_data="menu:joke"),
         ],
         [
-            InlineKeyboardButton(text="💌 Почта родителей", callback_data="menu:parents"),
+            InlineKeyboardButton(text="💌 Родителям", callback_data="menu:parents"),
             InlineKeyboardButton(text="🔔 Каждый день", callback_data="menu:daily"),
         ],
         [
-            InlineKeyboardButton(text="🎙 Голос", callback_data="menu:voices"),
+            InlineKeyboardButton(text="🎭 Голоса", callback_data="menu:voices"),
             InlineKeyboardButton(text="🎁 Сюрприз", callback_data="menu:surprise"),
         ],
         [
@@ -1158,7 +1158,7 @@ def more_keyboard():
             InlineKeyboardButton(text="👥 Пригласить", callback_data="menu:invite"),
             InlineKeyboardButton(text="🎬 Приветствие", callback_data="menu:welcome"),
         ],
-        [InlineKeyboardButton(text="🏠  ГЛАВНОЕ МЕНЮ", callback_data="menu:home")],
+        [InlineKeyboardButton(text="🏠 Главное меню", callback_data="menu:home")],
     ])
 
 
@@ -1439,12 +1439,22 @@ async def show_help(message: Message, state: FSMContext):
         "📖 Сказки, шутки, ежедневные послания и голос персонажа доступны прямо в меню.\n\n"
         "🔒 Не отправляй пароли, адреса, телефоны, школу и другие личные данные.\n"
         "👨‍👩‍👧 Информация о родительском разделе и розыгрыше находится в кнопке «Родителям».\n\n"
-        "<i>Голосовое распознавание и озвучка требуют подключённого OpenAI API.</i>",
+        "<i>Голосовое распознавание и озвучка требуют подключённого OpenAI API. "
+        "Проверить голос можно командой /voicecheck.</i>",
         reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text="🎙  ПОГОВОРИТЬ С ДЕДОМ МОРОЗОМ", callback_data="menu:talk")],
-            [InlineKeyboardButton(text="🏠  ГЛАВНОЕ МЕНЮ", callback_data="menu:home")],
+            [InlineKeyboardButton(text="🎙 Поговорить", callback_data="menu:talk")],
+            [InlineKeyboardButton(text="🏠 Главное меню", callback_data="menu:home")],
         ]),
         parse_mode="HTML",
+    )
+    await send_character_voice(
+        message,
+        "В резиденции можно получить предсказание, поговорить со мной голосом, "
+        "создать открытку, отправить письмо, послушать сказку или шутку. "
+        "Голосовые функции требуют подключённого OpenAI API. Проверить озвучку можно командой voicecheck.",
+        caption="📖 Краткая инструкция от Деда Мороза. Голос создан с помощью ИИ.",
+        user_id=message.from_user.id,
+        filename="ded-moroz-help.mp3",
     )
 
 
@@ -1462,6 +1472,13 @@ async def show_invites(message: Message, user_id: int, state: FSMContext):
         "Чем больше друзей — тем веселее новогодняя магия! ✨",
         reply_markup=invite_keyboard(user_id),
         parse_mode="HTML",
+    )
+    await send_character_voice(
+        message,
+        f"По твоей ссылке пришло друзей: {total}. Приглашай близких в нашу новогоднюю резиденцию!",
+        caption="👥 Приглашение от Деда Мороза. Голос создан с помощью ИИ.",
+        user_id=user_id,
+        filename="ded-moroz-invite.mp3",
     )
 
 
