@@ -131,7 +131,7 @@ API принимает только запросы с действительно
 | `GEMINI_VIDEO_MODEL` | `gemini-omni-1.2-flash` | Модель генерации движущегося AI-видео; при недоступности пробуется `gemini-omni-1.1-flash` |
 | `GEMINI_TTS_MODEL` | `gemini-3.8-flash-tts` | Модель генерации голоса Gemini |
 | `GEMINI_TTS_FALLBACK_MODEL` | `gemini-3.8-flash-lite-tts` | Запасная модель голоса Gemini |
-| `GEMINI_AUDIO_MODEL` | `gemini-4-hydrogen` | Распознавание голосовых сообщений Gemini |
+| `GEMINI_AUDIO_MODEL` | `gemini-3.8-flash` | Распознавание голосовых сообщений Gemini |
 | `OPENAI_TRANSCRIBE_MODEL` | `gpt-transcribe` | Распознавание голосовых сообщений OpenAI |
 | `TALK_DAILY_LIMIT` | `30` | Максимум реплик в разговоре в сутки |
 | `ENABLE_IMAGE_GENERATION` | `true` | Включить генерацию картинок автоматически, если подключён AI API |
