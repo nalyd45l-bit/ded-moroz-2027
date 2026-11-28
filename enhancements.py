@@ -145,6 +145,8 @@ def _ensure_schema(db):
             created_at TEXT NOT NULL
         );
     """)
+    # Keep display names and usernames out of contest records; Telegram user_id is enough for delivery.
+    db.execute("UPDATE parent_entries SET username='', first_name=''")
     db.commit()
 
 
@@ -702,7 +704,7 @@ def register_enhancements(dp, bot, db, admin_ids, is_admin):
                    (user_id,username,first_name,city,wish,letter,created_at,adult_confirmed,status)
                    VALUES(?,?,?,?,?,?,?,1,'eligible')""",
                 (
-                    user.id, user.username or "", user.first_name or "",
+                    user.id, "", "",
                     data.get("parent_city", ""), wish, letter, created,
                 ),
             )
@@ -803,12 +805,12 @@ def register_enhancements(dp, bot, db, admin_ids, is_admin):
     @dp.callback_query(F.data == "menu:story")
     async def daily_story(callback: CallbackQuery):
         await callback.answer()
-        await _send_generated_fun(callback.message, "story", callback.from_user.first_name or "друг")
+        await _send_generated_fun(callback.message, "story", "")
 
     @dp.callback_query(F.data == "menu:joke")
     async def daily_joke(callback: CallbackQuery):
         await callback.answer()
-        await _send_generated_fun(callback.message, "joke", callback.from_user.first_name or "друг")
+        await _send_generated_fun(callback.message, "joke", "")
 
     @dp.message(Command("conteststats"))
     async def contest_stats(message: Message):
@@ -978,8 +980,7 @@ def register_enhancements(dp, bot, db, admin_ids, is_admin):
     asyncio.create_task(daily_dispatch_loop(bot, db, admin_ids))
 
 
-async def _send_generated_fun(message, kind, first_name):
-    safe_name = html.escape((first_name or "друг")[:40])
+async def _send_generated_fun(message, kind, first_name=""):
     if kind == "story":
         heroes = [
             "эльф Тимка", "оленёнок Руди", "снеговик Пухлик",
@@ -1015,7 +1016,7 @@ async def _send_generated_fun(message, kind, first_name):
             f"чтобы узнать, кому принадлежит находка. По дороге он встретил новых друзей, "
             f"и вместе они разгадали маленькую загадку. Вдруг {surprise}. {ending}"
         )
-        title = f"📖 <b>СКАЗКА ДЛЯ {safe_name.upper()}</b>"
+        title = "📖 <b>НОВАЯ СКАЗКА ОТ ДЕДА МОРОЗА</b>"
     else:
         jokes = [
             "Почему олень не пользуется навигатором? Потому что он и так всегда знает, где север! 🦌",
@@ -1032,7 +1033,7 @@ async def _send_generated_fun(message, kind, first_name):
             "Почему мандарин стал начальником? У него был отличный цитрусовый авторитет. 🍊",
         ]
         answer = random.choice(jokes)
-        title = f"😂 <b>УЛЫБКА ДЛЯ {safe_name.upper()}</b>"
+        title = "😂 <b>ШУТКА ОТ ДЕДА МОРОЗА</b>"
     await message.answer(
         title + "\n\n" + html.escape(answer) + "\n\n<i>Твой Дед Мороз 🎅</i>",
         parse_mode="HTML",
