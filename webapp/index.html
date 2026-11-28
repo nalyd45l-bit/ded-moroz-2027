@@ -418,9 +418,9 @@
       });
     }
     function renderVideo(){
-      setScreen("Видеопоздравление","Короткий ролик с AI-картинкой и голосом Деда Мороза",
+      setScreen("Видеопоздравление","Настоящая AI-анимация с голосом Деда Мороза",
         '<div class="panel"><h3>Что передать в поздравлении?</h3><textarea class="field" id="video-text" maxlength="220" placeholder="Пусть в новом году сбываются мечты, а каждый день приносит радость!"></textarea>'+
-        '<p class="hint">Создаётся вертикальное MP4-видео с мягким движением кадра и голосовым поздравлением. Доступно одно видео в день.</p>'+
+        '<p class="hint">Сначала пробуем создать настоящее движущееся видео через Gemini Omni. Если модель недоступна на твоём тарифе, соберём MP4 из AI-иллюстрации и голоса. Доступно одно видео в день; генерация может расходовать платные API-кредиты.</p>'+
         '<button class="btn full" id="video-go">🎬 Создать видеопоздравление</button><div id="video-result" class="media-result"></div></div>');
       document.getElementById("video-go").addEventListener("click",async()=>{
         const btn=document.getElementById("video-go"),out=document.getElementById("video-result");setBusy(btn,true,"Создаём видео…");
