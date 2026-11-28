@@ -2027,8 +2027,8 @@ async def menu_postcards(callback: CallbackQuery, state: FSMContext):
 
 @dp.callback_query(F.data == "postcard:adult_confirm")
 async def postcard_adult_confirm(callback: CallbackQuery, state: FSMContext):
-    await callback.answer("Подтверждение сохранено")
-    set_bot_setting(f"postcard_adult_confirmed:{callback.from_user.id}", "1")
+    # Compatibility for an old inline button: age confirmation is no longer part of postcard creation.
+    await callback.answer("Подтверждение не требуется")
     await remove_inline_keyboard(callback)
     await open_postcard_flow(callback.message, state, callback.from_user.id)
 
