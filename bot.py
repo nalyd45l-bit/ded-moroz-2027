@@ -35,6 +35,7 @@ from aiogram.types import (
 )
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.fsm.context import FSMContext
+import ai_provider as ai_provider_module
 from ai_provider import (
     generate_text as provider_generate_text,
     generate_image as provider_generate_image,
@@ -1946,6 +1947,57 @@ async def ai_status_command(message: Message):
     )
 
 
+@dp.message(Command("aidiagnostics"))
+async def ai_diagnostics_command(message: Message):
+    """Admin-only live check of text, image, speech and transcription for both providers."""
+    if not is_admin(message.from_user.id):
+        await message.answer("Эта проверка доступна только администратору.")
+        return
+    if not has_ai():
+        await message.answer("Не найден ни один AI API-ключ. Добавь OPENAI_API_KEY и/или GEMINI_API_KEY в Railway Variables.")
+        return
+    status = await message.answer(
+        "🧪 <b>ПОЛНАЯ ПРОВЕРКА AI-СЕРВИСОВ</b>\n\n"
+        "Проверяю отдельно OpenAI и Gemini: текст, генерацию изображения, голос и распознавание речи. "
+        "Проверка создаёт тестовые медиа и может расходовать API-баланс. Это займёт несколько минут.",
+        parse_mode="HTML",
+    )
+    try:
+        report = await ai_provider_module.diagnose_ai_providers()
+        lines = ["🧪 <b>РЕЗУЛЬТАТЫ ПРОВЕРКИ AI</b>", "━━━━━━━━━━━━━━━━━━"]
+        total_ok = 0
+        total_failed = 0
+        for provider, checks in report.items():
+            lines.append("")
+            lines.append(f"<b>{html.escape(provider)}</b>")
+            if checks.get("configured") is False:
+                lines.append("⚪ API-ключ не настроен")
+                continue
+            for key, label in (
+                ("text", "Текст"),
+                ("image", "Картинки"),
+                ("voice", "Озвучка"),
+                ("transcription", "Распознавание речи"),
+            ):
+                item = checks.get(key, {})
+                ok = bool(item.get("ok"))
+                total_ok += int(ok)
+                total_failed += int(not ok)
+                marker = "✅" if ok else "❌"
+                detail = html.escape(str(item.get("detail", "Нет результата"))[:190])
+                lines.append(f"{marker} {label}: {detail}")
+        lines.append("")
+        lines.append(f"Итого: <b>{total_ok} успешно</b>, <b>{total_failed} с ошибкой</b>.")
+        lines.append("Секретные ключи не выводятся. Подробности технических ошибок записаны в Railway Logs.")
+        await status.edit_text("\n".join(lines), parse_mode="HTML")
+    except Exception as exc:
+        logging.exception("AI diagnostics command failed")
+        await status.edit_text(
+            "❌ Проверка прервалась: " + html.escape(str(exc)[:500]),
+            parse_mode="HTML",
+        )
+
+
 @dp.message(Command("voicecheck"))
 async def voicecheck_command(message: Message):
     if not has_ai():
@@ -3445,6 +3497,7 @@ async def main():
         admin_commands = user_commands + [
             BotCommand(command="admin", description="Панель администратора"),
             BotCommand(command="aistatus", description="Проверить подключение AI"),
+            BotCommand(command="aidiagnostics", description="Проверить AI, картинки и голос"),
             BotCommand(command="settextlimit", description="Изменить дневной лимит текста"),
             BotCommand(command="setimagelimit", description="Изменить лимит открыток"),
             BotCommand(command="imageon", description="Включить генерацию открыток"),
