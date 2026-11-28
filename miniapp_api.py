@@ -99,8 +99,13 @@ def _friendly_ai_error(exc: Exception, feature: str = "AI") -> str:
     lowered = raw.lower()
     if "free tier" in lowered and ("limit: 0" in lowered or "not available" in lowered):
         return (
-            f"{feature}: выбранная модель изображений недоступна на бесплатном тарифе Google AI. "
+            f"{feature}: выбранная модель недоступна на бесплатном тарифе Google AI. "
             "Администратору нужно включить оплату Gemini API в Google AI Studio."
+        )
+    if "free tier" in lowered and ("requests per day" in lowered or "rate limit exceeded" in lowered):
+        return (
+            f"{feature}: бесплатная дневная квота Google Gemini исчерпана. "
+            "Попробуй позже или включи оплачиваемый тариф Gemini API."
         )
     if any(term in lowered for term in (
         "insufficient_quota", "no credits remaining", "billing",
@@ -334,7 +339,7 @@ async def chat(request: web.Request) -> web.Response:
                 audio = await _make_voice(user_id, reply)
             except Exception as exc:
                 logging.exception("Mini App chat TTS failed for %s", user_id)
-                voice_error = "Ответ готов, но голос временно недоступен."
+                voice_error = _friendly_ai_error(exc, "Голос Деда Мороза временно недоступен")
                 santa.record_generation_error(user_id, exc, santa.TTS_MODEL)
         return web.json_response({
             "ok": True,
