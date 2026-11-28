@@ -16,8 +16,7 @@ from google.genai import types
 BOT_TOKEN = os.getenv("BOT_TOKEN", "")
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
 
-# Try the newest stable Flash model first, then fall back automatically.
-# Availability and quotas can differ by Google AI Studio project.
+# Stable Gemini Flash models, tried in preferred order.
 MODEL_CANDIDATES = [
     "gemini-3.8-flash",
     "gemini-3.7-flash",
@@ -25,6 +24,7 @@ MODEL_CANDIDATES = [
     "gemini-3.5-flash",
     "gemini-3.5-flash-lite",
 ]
+MODEL_TIMEOUT_SECONDS = 25
 
 dp = Dispatcher()
 client = None
@@ -40,7 +40,7 @@ class Form(StatesGroup):
 
 
 def should_try_next_model(exc):
-    """Only fall back for model access, availability, quota, or server errors."""
+    """Retry on model access, availability, quota, and server errors."""
     code = getattr(exc, "code", None)
     if code is None:
         code = getattr(exc, "status_code", None)
@@ -77,34 +77,47 @@ async def generate_prediction(data, dream_text):
 
     last_error = None
     for model in MODEL_CANDIDATES:
+        logging.info("Trying Gemini model: %s", model)
         try:
-            response = await client.aio.models.generate_content(
-                model=model,
-                contents=str(prompt_data),
-                config=types.GenerateContentConfig(
-                    system_instruction=system_instruction
+            response = await asyncio.wait_for(
+                client.aio.models.generate_content(
+                    model=model,
+                    contents=str(prompt_data),
+                    config=types.GenerateContentConfig(
+                        system_instruction=system_instruction
+                    ),
                 ),
+                timeout=MODEL_TIMEOUT_SECONDS,
             )
+
             if response.text:
-                logging.info("Prediction generated with model %s", model)
+                logging.info("Prediction generated successfully with %s", model)
                 return response.text
 
             last_error = RuntimeError(f"Model {model} returned an empty response")
-            logging.warning("%s; trying the next Gemini model", last_error)
+            logging.warning("%s; trying next model", last_error)
+
+        except asyncio.TimeoutError as exc:
+            last_error = exc
+            logging.warning(
+                "Gemini model %s timed out after %s seconds; trying next model",
+                model,
+                MODEL_TIMEOUT_SECONDS,
+            )
 
         except Exception as exc:
             last_error = exc
             if not should_try_next_model(exc):
                 raise
             logging.warning(
-                "Gemini model %s unavailable, restricted, or overloaded; "
-                "trying the next model (error code: %s)",
+                "Gemini model %s failed; trying next model. HTTP/code: %s; error: %s",
                 model,
                 getattr(exc, "code", getattr(exc, "status_code", "unknown")),
+                str(exc)[:500],
             )
 
     raise RuntimeError(
-        "All configured Gemini models failed or are unavailable for this API key"
+        "All configured Gemini models failed or timed out for this API key"
     ) from last_error
 
 
