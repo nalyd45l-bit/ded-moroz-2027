@@ -1,5 +1,6 @@
 """Extra features for Ded Moroz 2027: parent wish mail, Google Sheets sync and daily notes."""
 import asyncio
+import html
 import json
 import logging
 import os
@@ -401,9 +402,9 @@ async def _deliver_daily(bot, db, today):
         db.commit()
         name = (user["first_name"] or "друг")[:50]
         text = (
-            f"🎅 <b>Доброе новогоднее утро, {name}!</b>\n\n"
+            f"🎅 <b>Доброе новогоднее утро, {html.escape(name)}!</b>\n\n"
             f"До Нового года осталось <b>{days_left}</b> дней.\n\n"
-            + content
+            + html.escape(content)
             + "\n\n<i>Твой Дед Мороз. Голосовое сообщение создано с помощью ИИ.</i>"
         )
         voice_sent = 0
@@ -476,6 +477,7 @@ def register_enhancements(dp, bot, db, admin_ids, is_admin):
             "подарок, который сам укажет в письме. Фиксированного денежного лимита нет. 🎁\n\n"
             "Участие бесплатное. Одна заявка от одного Telegram-аккаунта. "
             "Приём до 24 декабря 2026 года, результаты — 25 декабря 2026 года.\n\n"
+            + f"Организатор: <b>{html.escape(CONTEST_ORGANIZER)}</b>. Территория доставки: <b>{html.escape(CONTEST_DELIVERY_AREA)}</b>.\n\n"
             + (f"📜 <a href=\"{CONTEST_RULES_URL}\">Полные правила акции</a>\n\n" if CONTEST_RULES_URL else "")
             + "Раздел только для совершеннолетних родителей или опекунов. "
             "Не отправляйте имя ребёнка, адрес, телефон, школу или другие личные данные.",
@@ -708,11 +710,6 @@ def register_enhancements(dp, bot, db, admin_ids, is_admin):
             return
         _set_setting(db, "contest_open", "0")
         await message.answer("📮 Приём новых заявок закрыт.")
-
-    @dp.message(Command("conteststats"))
-    async def contest_stats_duplicate(message: Message):
-        # The primary command handler above is authoritative; this name is never used.
-        return
 
     @dp.message(Command("drawwinner"))
     async def draw_winner(message: Message):
