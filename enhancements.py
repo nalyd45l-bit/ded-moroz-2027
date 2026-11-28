@@ -883,7 +883,7 @@ def register_enhancements(dp, bot, db, admin_ids, is_admin):
         _set_setting(db, "contest_open", "0")
         await message.answer("📮 Приём новых заявок закрыт.")
 
-        @dp.message(Command("drawwinner"))
+    @dp.message(Command("drawwinner"))
     async def draw_winner(message: Message):
         if not is_admin(message.from_user.id):
             return
