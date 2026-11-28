@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#10233f">
+  <title>Резиденция Деда Мороза 2027</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    :root{color-scheme:dark;--gold:#f6d88c;--cream:#fff7e7;--muted:#c5d3e6;--panel:rgba(255,255,255,.09)}
+    *{box-sizing:border-box}
+    body{margin:0;min-height:100vh;font-family:Inter,system-ui,-apple-system,Segoe UI,sans-serif;color:var(--cream);background:radial-gradient(circle at 50% 0%,#31577a 0,#173553 36%,#0c1b31 100%);overflow-x:hidden}
+    .snow{position:fixed;inset:0;pointer-events:none;overflow:hidden;opacity:.65}
+    .snow i{position:absolute;top:-12px;width:4px;height:4px;border-radius:50%;background:#fff;animation:fall linear infinite}
+    @keyframes fall{to{transform:translateY(110vh) translateX(25px)}}
+    .wrap{position:relative;max-width:560px;margin:0 auto;padding:24px 18px calc(28px + env(safe-area-inset-bottom))}
+    .hero{text-align:center;padding:22px 10px 20px}
+    .badge{display:inline-block;border:1px solid rgba(246,216,140,.55);border-radius:999px;padding:7px 12px;color:var(--gold);font-size:11px;letter-spacing:.15em;text-transform:uppercase;background:rgba(10,25,45,.28)}
+    .santa{font-size:76px;line-height:1.2;margin:16px 0 6px;filter:drop-shadow(0 8px 18px rgba(0,0,0,.25))}
+    h1{font-family:Georgia,serif;font-size:clamp(29px,8vw,42px);line-height:1.03;margin:8px 0;color:#fff4d8}
+    .subtitle{font-size:14px;line-height:1.55;color:var(--muted);max-width:390px;margin:12px auto 0}
+    .countdown{margin:18px auto 0;max-width:340px;padding:12px 16px;border:1px solid rgba(246,216,140,.35);border-radius:16px;background:linear-gradient(120deg,rgba(246,216,140,.13),rgba(255,255,255,.05))}
+    .countdown strong{display:block;color:var(--gold);font-family:Georgia,serif;font-size:26px}
+    .countdown span{font-size:11px;color:var(--muted);letter-spacing:.08em;text-transform:uppercase}
+    .section-label{margin:20px 4px 10px;color:var(--gold);font-size:11px;font-weight:700;letter-spacing:.18em;text-transform:uppercase}
+    .grid{display:grid;grid-template-columns:1fr 1fr;gap:11px}
+    button{font:inherit;color:inherit;cursor:pointer}
+    .tile{min-height:116px;text-align:left;border:1px solid rgba(255,255,255,.13);border-radius:20px;padding:16px;background:linear-gradient(145deg,rgba(255,255,255,.12),rgba(255,255,255,.045));box-shadow:0 12px 28px rgba(0,0,0,.12);transition:transform .16s,border-color .16s}
+    .tile:active{transform:scale(.975);border-color:var(--gold)}
+    .tile .icon{display:block;font-size:29px;margin-bottom:12px}
+    .tile strong{display:block;font-size:14px;line-height:1.25}
+    .tile small{display:block;margin-top:5px;color:var(--muted);font-size:11px;line-height:1.35}
+    .wide{grid-column:1/-1;min-height:92px;background:linear-gradient(120deg,rgba(173,44,55,.42),rgba(255,255,255,.07));border-color:rgba(255,208,161,.28)}
+    .note{text-align:center;color:#aebfd2;font-size:10px;line-height:1.5;margin:20px 12px 0}
+    .footer{text-align:center;margin-top:16px;color:rgba(255,247,231,.55);font:italic 13px Georgia,serif}
+  </style>
+</head>
+<body>
+  <div class="snow" id="snow"></div>
+  <main class="wrap">
+    <header class="hero">
+      <div class="badge">Северная резиденция · 2027</div>
+      <div class="santa">🎅🏻</div>
+      <h1>Добро пожаловать<br>в сказку</h1>
+      <p class="subtitle">Здесь Дед Мороз хранит добрые истории, готовит поздравления и помогает делиться новогодним волшебством.</p>
+      <div class="countdown"><strong id="days">—</strong><span>дней до Нового года</span></div>
+    </header>
+
+    <div class="section-label">Выбери своё чудо</div>
+    <section class="grid">
+      <button class="tile wide" data-action="predict"><span class="icon">🎁</span><strong>Моё поздравление на 2027 год</strong><small>Личное новогоднее послание от Дедушки Мороза</small></button>
+      <button class="tile" data-action="postcards"><span class="icon">🖼️</span><strong>Мастерская открыток</strong><small>Праздничные картинки и пожелания</small></button>
+      <button class="tile" data-action="story"><span class="icon">📖</span><strong>Зимняя сказка</strong><small>Новая история с добрым финалом</small></button>
+      <button class="tile" data-action="joke"><span class="icon">😂</span><strong>Улыбка дня</strong><small>Шутка от Деда Мороза</small></button>
+      <button class="tile" data-action="daily"><span class="icon">🔔</span><strong>Почта каждый день</strong><small>Утренние послания и голос</small></button>
+      <button class="tile wide" data-action="parents"><span class="icon">💌</span><strong>Особенная почта для родителей</strong><small>Письмо о новогодней мечте и участие в розыгрыше подарка</small></button>
+    </section>
+    <p class="note">Открытки с фотографиями создавайте только с согласия изображённых взрослых. Не отправляйте сюда детские фотографии, адреса или другие личные данные.</p>
+    <div class="footer">С теплом, ваш Дед Мороз ❄️</div>
+  </main>
+  <script>
+    const tg = window.Telegram?.WebApp;
+    if (tg) { tg.ready(); tg.expand(); }
+    const now = new Date();
+    const target = new Date('2027-01-01T00:00:00+01:00');
+    const days = Math.max(0, Math.ceil((target.getTime() - now.getTime()) / 86400000));
+    document.getElementById('days').textContent = days;
+    const snow = document.getElementById('snow');
+    for(let i=0;i<34;i++){
+      const flake=document.createElement('i');
+      flake.style.left=(Math.random()*100)+'%';
+      flake.style.opacity=(.25+Math.random()*.7).toFixed(2);
+      flake.style.animationDuration=(7+Math.random()*12)+'s';
+      flake.style.animationDelay=(-Math.random()*18)+'s';
+      flake.style.width=flake.style.height=(2+Math.random()*3)+'px';
+      snow.appendChild(flake);
+    }
+    const labels={
+      predict:'Открываю волшебную книгу…',
+      postcards:'Открываю мастерскую открыток…',
+      story:'Ищу новую зимнюю сказку…',
+      joke:'Зову главного эльфа-шутника…',
+      daily:'Настраиваю ежедневную почту…',
+      parents:'Открываю родительскую почту…'
+    };
+    document.querySelectorAll('[data-action]').forEach(btn=>{
+      btn.addEventListener('click',()=>{
+        const action=btn.dataset.action;
+        if(!tg){ alert('Открой это мини-приложение внутри Telegram.'); return; }
+        tg.HapticFeedback?.impactOccurred('light');
+        tg.sendData(JSON.stringify({action}));
+        btn.querySelector('small').textContent=labels[action]||'Отправлено…';
+      });
+    });
+  </script>
+</body>
+</html>
