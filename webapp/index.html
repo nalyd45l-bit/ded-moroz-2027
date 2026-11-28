@@ -237,6 +237,236 @@
     .btn:active,.mic:active,.back:active{transform:scale(.97)}
     .field:focus{border-color:rgba(113,164,222,.78);box-shadow:0 0 0 4px rgba(123,174,230,.12)}
     .toast{border-radius:19px;background:rgba(249,252,255,.94);box-shadow:0 18px 42px rgba(76,113,159,.22)}
+
+    /* RESIDENCE 2.0 — full-surface Liquid Glass design system */
+    :root{
+      --ink:#253a56;--muted:#8193aa;--blue:#77a9e8;--blue-deep:#4d83c7;
+      --gold:#dfbf83;--glass:rgba(255,255,255,.55);--stroke:rgba(255,255,255,.94);
+      --shadow:0 18px 48px rgba(67,105,154,.13);
+    }
+    html{background:#edf4fc;scroll-behavior:smooth}
+    body{
+      background:
+        radial-gradient(ellipse 75% 42% at -5% 0%,rgba(152,205,255,.55),transparent 72%),
+        radial-gradient(ellipse 65% 42% at 105% 7%,rgba(255,220,178,.48),transparent 70%),
+        radial-gradient(ellipse 75% 55% at 70% 100%,rgba(180,213,250,.48),transparent 72%),
+        linear-gradient(145deg,#f9fcff 0%,#edf4fc 48%,#fff8ef 100%);
+      background-attachment:fixed;
+    }
+    .wrap{width:min(100%,660px);padding-left:17px;padding-right:17px}
+    .topline{margin-bottom:20px}
+    .brand-mark,.character,.season-pill,.countdown,.back,.tile,.panel,.stat,.voice-option,
+    .choice,.field,.result,.bottom-nav,.toast,.chat-shell,.chat-top,.chat-composer{
+      -webkit-backdrop-filter:blur(28px) saturate(175%);
+      backdrop-filter:blur(28px) saturate(175%);
+    }
+    .brand-mark{
+      width:49px;height:49px;flex-basis:49px;border-radius:19px;
+      background:linear-gradient(145deg,rgba(255,255,255,.96),rgba(213,232,255,.53));
+      box-shadow:0 12px 28px rgba(85,130,184,.16),inset 0 1px 0 #fff,inset 0 -1px 0 rgba(132,172,219,.16);
+    }
+    .brand-copy strong{font-size:14px;letter-spacing:-.02em;color:#2d4463}
+    .brand-copy small{font-size:10px}
+    .season-pill{
+      padding:10px 15px;border-radius:999px;
+      background:linear-gradient(145deg,rgba(255,255,255,.86),rgba(255,255,255,.38));
+      border:1px solid rgba(255,255,255,.98);
+      box-shadow:0 9px 24px rgba(80,119,164,.10),inset 0 1px 0 #fff,inset 0 -1px 0 rgba(113,153,197,.1);
+    }
+    .glass,.hero{
+      border:1px solid rgba(255,255,255,.98);
+      background:linear-gradient(145deg,rgba(255,255,255,.78),rgba(255,255,255,.38));
+      -webkit-backdrop-filter:blur(32px) saturate(185%);
+      backdrop-filter:blur(32px) saturate(185%);
+      box-shadow:0 24px 64px rgba(77,119,170,.13),inset 0 1px 0 rgba(255,255,255,.99),inset 0 -1px 0 rgba(116,155,198,.1);
+    }
+    .hero{padding:27px 19px 23px;border-radius:34px}
+    .hero:after{
+      content:"";position:absolute;inset:1px;border-radius:inherit;pointer-events:none;
+      background:linear-gradient(118deg,rgba(255,255,255,.48),transparent 26%,transparent 66%,rgba(255,255,255,.22));
+      opacity:.8;
+    }
+    .character{
+      border:1px solid rgba(255,255,255,.99);
+      background:linear-gradient(145deg,rgba(255,255,255,.98),rgba(214,234,255,.52));
+      box-shadow:0 15px 32px rgba(81,126,180,.16),inset 0 1px 0 #fff,inset 0 -1px 0 rgba(119,160,205,.14);
+    }
+    h1{color:#2c4363;text-shadow:0 1px 0 rgba(255,255,255,.65)}
+    .countdown{
+      background:linear-gradient(145deg,rgba(255,255,255,.78),rgba(255,255,255,.38));
+      border:1px solid rgba(255,255,255,.98);
+      box-shadow:0 10px 25px rgba(82,125,176,.09),inset 0 1px 0 #fff,inset 0 -1px 0 rgba(119,157,200,.12);
+    }
+    .section-head{margin:24px 5px 13px}
+    .section-label{color:#607fa6}
+    .tile{
+      isolation:isolate;min-height:130px;padding:16px;border-radius:26px;
+      border:1px solid rgba(255,255,255,.98);
+      background:linear-gradient(145deg,rgba(255,255,255,.82),rgba(255,255,255,.39));
+      box-shadow:0 14px 32px rgba(78,119,167,.11),inset 0 1px 0 rgba(255,255,255,.99),inset 0 -1px 0 rgba(111,153,199,.12);
+      transition:transform .22s cubic-bezier(.2,.8,.2,1),box-shadow .22s ease,background .22s ease;
+    }
+    .tile:after{
+      content:"";position:absolute;inset:1px;border-radius:inherit;pointer-events:none;z-index:-1;
+      background:linear-gradient(120deg,rgba(255,255,255,.54),transparent 34%,transparent 72%,rgba(255,255,255,.23));
+    }
+    .tile:active{transform:translateY(1px) scale(.975);box-shadow:0 7px 17px rgba(78,119,167,.13),inset 0 1px 0 #fff}
+    .tile .icon{
+      width:47px;height:47px;border-radius:18px;margin-bottom:13px;
+      background:linear-gradient(145deg,rgba(255,255,255,.99),rgba(218,236,255,.62));
+      box-shadow:0 9px 19px rgba(82,128,182,.13),inset 0 1px 0 #fff,inset 0 -1px 0 rgba(117,159,203,.13);
+    }
+    .tile.primary{
+      min-height:104px;border-radius:29px;padding:17px 19px;
+      background:linear-gradient(110deg,rgba(255,255,255,.92),rgba(207,231,255,.62));
+      box-shadow:0 17px 39px rgba(75,132,198,.17),inset 0 1px 0 #fff,inset 0 -1px 0 rgba(113,160,211,.13);
+    }
+    .tile.primary .icon{
+      width:58px;height:58px;flex-basis:58px;border-radius:21px;
+      background:linear-gradient(145deg,#b9dcff,#79a8e5);
+      box-shadow:0 11px 25px rgba(76,132,202,.25),inset 0 1px 0 rgba(255,255,255,.9);
+    }
+    .tile strong{font-size:13px;letter-spacing:-.015em;color:#304967}
+    .tile small{font-size:10px;color:#7f91a8}
+    .screen{min-height:55vh;animation:screen-enter .28s ease both}
+    @keyframes screen-enter{from{opacity:0;transform:translateY(9px)}to{opacity:1;transform:translateY(0)}}
+    .screen-head{margin:6px 2px 17px}
+    .back{
+      width:45px;height:45px;border-radius:18px;border:1px solid rgba(255,255,255,.98);
+      background:linear-gradient(145deg,rgba(255,255,255,.92),rgba(225,239,255,.54));
+      box-shadow:0 10px 24px rgba(78,119,167,.12),inset 0 1px 0 #fff;
+    }
+    .screen-title strong{font-size:clamp(24px,6.2vw,31px);color:#2e4767}
+    .panel{
+      position:relative;overflow:hidden;padding:18px;border-radius:27px;margin-bottom:13px;
+      border:1px solid rgba(255,255,255,.98);
+      background:linear-gradient(145deg,rgba(255,255,255,.83),rgba(255,255,255,.42));
+      box-shadow:0 17px 40px rgba(73,114,164,.11),inset 0 1px 0 rgba(255,255,255,.99),inset 0 -1px 0 rgba(111,152,196,.12);
+    }
+    .panel:before{
+      content:"";position:absolute;top:-105px;right:-85px;width:210px;height:210px;border-radius:50%;
+      background:radial-gradient(circle,rgba(255,255,255,.8),rgba(193,220,250,.17) 58%,transparent 72%);
+      pointer-events:none;
+    }
+    .panel h3{position:relative;color:#365577;font-size:15px}
+    .hint{position:relative;color:#7d8fa7;font-size:11px;line-height:1.62}
+    .field{
+      border:1px solid rgba(255,255,255,.98);border-radius:19px;padding:14px 15px;
+      background:linear-gradient(145deg,rgba(255,255,255,.91),rgba(240,247,255,.62));
+      box-shadow:inset 0 2px 8px rgba(88,124,165,.045),0 6px 16px rgba(83,122,168,.045);
+      color:#304967;
+    }
+    .field:focus{border-color:rgba(111,164,225,.8);box-shadow:0 0 0 4px rgba(115,170,231,.12),inset 0 2px 8px rgba(88,124,165,.04)}
+    textarea.field{min-height:112px}
+    .choice{
+      border:1px solid rgba(255,255,255,.99);padding:9px 14px;
+      background:linear-gradient(145deg,rgba(255,255,255,.84),rgba(231,241,253,.5));
+      box-shadow:0 6px 16px rgba(78,119,167,.075),inset 0 1px 0 #fff;
+    }
+    .choice.active{
+      border-color:rgba(125,174,229,.7);
+      background:linear-gradient(145deg,rgba(222,239,255,.96),rgba(255,255,255,.72));
+      box-shadow:0 8px 19px rgba(83,143,209,.14),inset 0 1px 0 #fff;
+    }
+    .btn{
+      min-height:46px;padding:13px 17px;border-radius:18px;
+      background:linear-gradient(145deg,#8ebcf0,#5d91d2);
+      box-shadow:0 12px 26px rgba(73,132,202,.25),inset 0 1px 0 rgba(255,255,255,.56),inset 0 -1px 0 rgba(39,87,143,.16);
+      transition:transform .18s ease,box-shadow .18s ease;
+    }
+    .btn:active{transform:scale(.975);box-shadow:0 6px 15px rgba(73,132,202,.2),inset 0 1px 0 rgba(255,255,255,.5)}
+    .btn.secondary{
+      border:1px solid rgba(255,255,255,.98);
+      background:linear-gradient(145deg,rgba(255,255,255,.93),rgba(224,238,255,.62));
+      color:#557ba6;box-shadow:0 9px 20px rgba(77,119,169,.1),inset 0 1px 0 #fff;
+    }
+    .result{
+      border:1px solid rgba(255,255,255,.98);border-radius:22px;padding:16px;
+      background:linear-gradient(145deg,rgba(255,255,255,.88),rgba(235,244,255,.55));
+      box-shadow:0 10px 25px rgba(76,117,166,.075),inset 0 1px 0 #fff;
+    }
+    .media-result img,.media-result video{
+      border-radius:24px;border:1px solid rgba(255,255,255,.99);
+      box-shadow:0 18px 38px rgba(71,112,162,.15),inset 0 1px 0 #fff;
+    }
+    .voice-option,.stat{
+      border:1px solid rgba(255,255,255,.98);border-radius:21px;
+      background:linear-gradient(145deg,rgba(255,255,255,.82),rgba(234,244,255,.48));
+      box-shadow:0 9px 22px rgba(75,116,166,.08),inset 0 1px 0 #fff;
+    }
+    .stat strong{font-size:25px}
+    .bottom-nav{
+      border:1px solid rgba(255,255,255,.99);border-radius:29px;padding:9px;
+      background:linear-gradient(145deg,rgba(255,255,255,.84),rgba(240,247,255,.56));
+      box-shadow:0 18px 46px rgba(69,107,153,.18),inset 0 1px 0 #fff,inset 0 -1px 0 rgba(113,153,195,.13);
+      -webkit-backdrop-filter:blur(34px) saturate(190%);backdrop-filter:blur(34px) saturate(190%);
+    }
+    .nav-btn{min-height:54px;border-radius:20px;font-size:10px}
+    .nav-btn span:first-child{font-size:20px}
+    .nav-btn.active{
+      color:#477fc4;background:linear-gradient(145deg,rgba(218,237,255,.93),rgba(255,255,255,.66));
+      box-shadow:0 8px 18px rgba(91,146,205,.12),inset 0 1px 0 #fff,inset 0 -1px 0 rgba(110,157,207,.12);
+    }
+    .toast{
+      border:1px solid rgba(255,255,255,.98);border-radius:22px;padding:14px 17px;
+      background:linear-gradient(145deg,rgba(255,255,255,.94),rgba(237,245,255,.78));
+      box-shadow:0 18px 42px rgba(64,101,146,.2),inset 0 1px 0 #fff;
+    }
+    .chat-shell{
+      border:1px solid rgba(255,255,255,.99);border-radius:32px;
+      background:linear-gradient(145deg,rgba(255,255,255,.83),rgba(226,240,255,.47));
+      box-shadow:0 22px 58px rgba(67,110,161,.15),inset 0 1px 0 #fff,inset 0 -1px 0 rgba(114,157,203,.12);
+      -webkit-backdrop-filter:blur(34px) saturate(190%);backdrop-filter:blur(34px) saturate(190%);
+    }
+    .chat-top{background:linear-gradient(145deg,rgba(255,255,255,.68),rgba(241,247,255,.35))}
+    .chat-composer{background:linear-gradient(145deg,rgba(255,255,255,.57),rgba(230,241,255,.32))}
+    .chat-status{font-size:10px}
+    .speak-btn{
+      display:inline-flex;align-items:center;gap:6px;margin-top:10px;padding:8px 11px;
+      border:1px solid rgba(255,255,255,.98);border-radius:13px;
+      background:linear-gradient(145deg,rgba(255,255,255,.9),rgba(225,239,255,.62));
+      color:#5d83ad;font-size:10px;font-weight:900;
+      box-shadow:0 6px 15px rgba(77,119,169,.08),inset 0 1px 0 #fff;
+    }
+    .recording-dock{
+      border:1px solid rgba(255,255,255,.99);
+      background:linear-gradient(145deg,rgba(255,255,255,.9),rgba(222,238,255,.57));
+      box-shadow:0 14px 30px rgba(76,119,168,.12),inset 0 1px 0 #fff;
+    }
+    .record-preview{margin:10px 0}
+    .record-preview audio{width:100%;height:39px}
+    .record-actions button{min-width:0}
+    .record-actions .btn{font-size:11px;padding:10px}
+    .auth-gate{
+      min-height:calc(100dvh - 150px);display:grid;place-items:center;padding:12px 0 35px;
+    }
+    .auth-card{
+      width:100%;max-width:510px;position:relative;overflow:hidden;text-align:center;padding:30px 22px;
+      border:1px solid rgba(255,255,255,.99);border-radius:34px;
+      background:linear-gradient(145deg,rgba(255,255,255,.84),rgba(226,240,255,.52));
+      -webkit-backdrop-filter:blur(34px) saturate(185%);backdrop-filter:blur(34px) saturate(185%);
+      box-shadow:0 25px 65px rgba(68,111,163,.16),inset 0 1px 0 #fff,inset 0 -1px 0 rgba(112,155,201,.12);
+    }
+    .auth-emblem{
+      width:82px;height:82px;display:grid;place-items:center;margin:0 auto 17px;border-radius:29px;
+      border:1px solid rgba(255,255,255,.99);background:linear-gradient(145deg,rgba(255,255,255,.98),rgba(207,230,255,.66));
+      box-shadow:0 15px 32px rgba(75,126,184,.15),inset 0 1px 0 #fff;font-size:48px;
+    }
+    .auth-card h2{margin:0;color:#2e4767;font:700 27px Georgia,serif}
+    .auth-card p{color:#7d8fa7;font-size:12px;line-height:1.65}
+    .auth-card .btn{width:100%;margin-top:8px}
+    .auth-card .btn.secondary{margin-top:9px}
+    .record-preview[hidden],.record-actions[hidden],#preview-actions[hidden]{display:none!important}
+    [hidden]{display:none!important}
+    @media(max-width:430px){
+      .wrap{padding-left:14px;padding-right:14px}
+      .hero{border-radius:30px}
+      .tile{min-height:122px;padding:14px;border-radius:23px}
+      .tile.primary{min-height:96px}
+      .panel{padding:16px;border-radius:24px}
+      .bottom-nav{left:10px;right:10px;width:calc(100% - 20px)}
+    }
+
     @media(max-width:360px){.wrap{padding-left:12px;padding-right:12px}.grid{gap:8px}.tile{padding:12px;min-height:108px}
       .tile strong{font-size:12px}.hero{padding-left:13px;padding-right:13px}}
     @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
@@ -285,6 +515,16 @@
     </section>
 
     <section class="screen" id="screen" aria-live="polite"></section>
+    <section class="auth-gate" id="auth-gate" hidden>
+      <div class="auth-card">
+        <div class="auth-emblem">🎅🏻</div>
+        <p class="eyebrow">Северная резиденция · 2027</p>
+        <h2>Открой волшебные двери</h2>
+        <p id="auth-note">Резиденция открыта как обычная веб-страница. Чтобы работали чат, открытки, голос и остальные функции, открой её из Telegram-бота — так Telegram безопасно передаст данные твоей сессии.</p>
+        <button class="btn" id="auth-open-bot" type="button">Открыть чат с Дедом Морозом</button>
+        <button class="btn secondary" id="auth-retry" type="button">Я уже нажал Open — проверить снова</button>
+      </div>
+    </section>
   </main>
 
   <nav class="bottom-nav" aria-label="Нижняя навигация">
@@ -296,7 +536,7 @@
 
   <script>
     const tg = window.Telegram && window.Telegram.WebApp;
-    const initData = tg && tg.initData ? tg.initData : "";
+    function getInitData(){ return tg && typeof tg.initData === "string" ? tg.initData : ""; }
     const toast = document.getElementById("toast");
     const home = document.getElementById("home");
     const screen = document.getElementById("screen");
@@ -332,11 +572,13 @@
     function showToast(message){toast.textContent=message;toast.style.display="block";clearTimeout(showToast.timer);showToast.timer=setTimeout(()=>toast.style.display="none",3600);}
     function esc(value){return String(value??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
     async function api(path,payload={}){
-      if(!initData) throw new Error("Открой резиденцию через кнопку Open в Telegram, чтобы функции работали.");
+      const initData=getInitData();
+      if(!initData){showAuthGate();throw new Error("Открой резиденцию через кнопку Open в Telegram.");}
       let response;
       try{response=await fetch("/api/"+path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initData,...payload})});}
-      catch(e){throw new Error("Не удалось связаться с сервером резиденции. Проверь Railway и попробуй снова.");}
+      catch(e){throw new Error("Не удалось связаться с сервером резиденции. Проверь подключение и попробуй снова.");}
       let data={};try{data=await response.json();}catch(e){}
+      if(response.status===401){showAuthGate("Сессия Telegram не подтверждена или устарела. Закрой это окно и открой резиденцию через кнопку Open в чате бота.");}
       if(!response.ok||!data.ok)throw new Error(data.error||"Сервис временно недоступен.");
       return data;
     }
@@ -346,7 +588,20 @@
       else{button.disabled=false;button.textContent=button.dataset.oldText||"Готово";}
     }
     function audioHtml(audio){return audio?'<audio controls preload="none" src="data:audio/mpeg;base64,'+audio+'"></audio>':"";}
-    function showResult(container,text,audio){container.innerHTML='<div class="result">'+esc(text)+'</div>'+ (audio?'<div class="media-result">'+audioHtml(audio)+'</div>':"");}
+    function speakOnDevice(text){
+      if(!("speechSynthesis" in window)||!("SpeechSynthesisUtterance" in window)){showToast("Озвучивание на этом устройстве недоступно.");return;}
+      window.speechSynthesis.cancel();
+      const utterance=new SpeechSynthesisUtterance(String(text||""));
+      utterance.lang="ru-RU";utterance.rate=.94;utterance.pitch=.96;
+      window.speechSynthesis.speak(utterance);
+    }
+    function showResult(container,text,audio){
+      container.innerHTML='<div class="result">'+esc(text)+'</div>'+ (audio?'<div class="media-result">'+audioHtml(audio)+'</div>':"");
+      if(!audio&&"speechSynthesis" in window){
+        const button=document.createElement("button");button.className="speak-btn";button.type="button";button.textContent="🔊 Озвучить на устройстве";
+        button.addEventListener("click",()=>speakOnDevice(text));container.appendChild(button);
+      }
+    }
     function updateNav(active){
       document.querySelectorAll(".nav-btn").forEach(b=>b.classList.toggle("active",b.dataset.nav===active));
     }
@@ -367,6 +622,7 @@
     }
     function buttonAction(action){openScreen(action);}
     async function openScreen(action){
+      if(action!=="talk")stopRecording(true);
       clearVideoObjectUrl();currentScreen=action;updateNav("");
       if(tg&&tg.HapticFeedback)tg.HapticFeedback.impactOccurred("light");
       if(action==="talk"){renderTalk();return;}
@@ -527,20 +783,26 @@
       });
     }
     function renderPostcard(){
-      setScreen("Новогодняя открытка","Создай собственную картинку с помощью AI",
+      const aiReady=!!(appData&&appData.providers&&appData.providers.images);
+      setScreen("Новогодняя открытка","Стеклянная открытка с твоим поздравлением",
         '<div class="panel"><h3>Текст на открытке</h3><textarea class="field" id="card-text" maxlength="300" placeholder="С Новым годом! Пусть 2027 будет волшебным…"></textarea>'+
         '<h3 style="margin-top:14px">Стиль открытки</h3><div class="row">'+
         '<button class="choice active" data-style="classic">🎄 Классика</button><button class="choice" data-style="premium">✨ Премиум</button>'+
         '<button class="choice" data-style="cartoon">🧸 Мультфильм</button><button class="choice" data-style="funny">😂 С юмором</button></div>'+
-        '<p class="hint">Картинка создаётся на сервере через доступный AI-сервис. Личные фотографии не требуются.</p>'+
+        '<div class="status-card">'+(aiReady?"AI-генерация подключена. Если внешний сервис временно недоступен, резиденция всё равно создаст резервную открытку.":"AI-генерация временно недоступна. Можно создать персональную стеклянную открытку без внешнего AI-сервиса.")+'</div>'+
         '<button class="btn full" id="card-go">🖼️ Создать открытку</button><div id="card-result" class="media-result"></div></div>');
       document.querySelectorAll("[data-style]").forEach(b=>b.addEventListener("click",()=>{selectedStyle=b.dataset.style;document.querySelectorAll("[data-style]").forEach(x=>x.classList.toggle("active",x===b));}));
       document.getElementById("card-go").addEventListener("click",async()=>{
         const btn=document.getElementById("card-go"),out=document.getElementById("card-result");setBusy(btn,true,"Рисуем открытку…");
-        try{const r=await api("postcard",{greeting:document.getElementById("card-text").value,style:selectedStyle});
-          out.innerHTML='<img alt="Новогодняя открытка" src="data:image/png;base64,'+r.image+'"><a class="btn secondary full" download="ded-moroz-card.png" href="data:image/png;base64,'+r.image+'">⬇️ Сохранить открытку</a>';
-          appData.profile=r.profile;
-        }catch(e){showToast(e.message);}finally{setBusy(btn,false);}
+        try{
+          const r=await api("postcard",{greeting:document.getElementById("card-text").value,style:selectedStyle});
+          const mime=r.mimeType||"image/png",extension=mime==="image/svg+xml"?"svg":"png";
+          const source="data:"+mime+";base64,"+r.image;
+          out.innerHTML='<div class="status-card">'+esc(r.message||"Открытка готова.")+'</div><img alt="Новогодняя открытка" src="'+source+'"><a class="btn secondary full" download="ded-moroz-card.'+extension+'" href="'+source+'">⬇️ Сохранить открытку</a>';
+          if(r.profile)appData.profile=r.profile;
+          if(r.fallback)showToast("Готово! Создана резервная открытка без AI.");
+        }catch(e){out.innerHTML='<div class="result">'+esc(e.message)+'</div>';showToast(e.message);}
+        finally{setBusy(btn,false);}
       });
     }
     function renderVideo(){
@@ -702,14 +964,31 @@
         'Видеопоздравления: '+(appData.providers.video?"доступны":"временно недоступны")+'</p></div>');
     }
 
+    function showAuthGate(message){
+      const gate=document.getElementById("auth-gate"),note=document.getElementById("auth-note");
+      if(message&&note)note.textContent=message;
+      if(gate)gate.hidden=false;
+      home.style.display="none";screen.style.display="none";
+      const nav=document.querySelector(".bottom-nav");if(nav)nav.style.display="none";
+    }
     async function loadApp(){
-      if(!initData){showToast("Открой приложение через кнопку Open в Telegram.");return;}
-      try{appData=await api("bootstrap");if(appData.user.first_name){const small=document.querySelector(".brand-copy small");small.textContent="Добро пожаловать, "+appData.user.first_name+"!";}
+      if(!getInitData()){showAuthGate();return;}
+      const gate=document.getElementById("auth-gate");if(gate)gate.hidden=true;
+      const nav=document.querySelector(".bottom-nav");if(nav)nav.style.display="grid";
+      home.style.display="block";
+      try{
+        appData=await api("bootstrap");
+        if(appData.user.first_name){const small=document.querySelector(".brand-copy small");small.textContent="Добро пожаловать, "+appData.user.first_name+"!";}
         const unavailable=[];
         if(!appData.providers.openai&&!appData.providers.gemini)unavailable.push("AI API");
-        if(unavailable.length)showToast("Не настроены: "+unavailable.join(", ")+". Часть функций будет недоступна.");
+        if(unavailable.length)showToast("Текстовые и AI-функции могут быть ограничены; резервные сценарии останутся доступны.");
       }catch(e){showToast(e.message);}
     }
+    document.getElementById("auth-open-bot").addEventListener("click",()=>{
+      const url="https://t.me/chikchik_booking_bot";
+      if(tg&&tg.openTelegramLink)tg.openTelegramLink(url);else window.location.href=url;
+    });
+    document.getElementById("auth-retry").addEventListener("click",loadApp);
     document.querySelectorAll("[data-open]").forEach(b=>b.addEventListener("click",()=>openScreen(b.dataset.open)));
     document.querySelectorAll("[data-nav]").forEach(b=>b.addEventListener("click",()=>{
       const dest=b.dataset.nav;if(dest==="home")goHome();else openScreen(dest);
