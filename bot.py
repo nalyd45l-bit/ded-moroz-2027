@@ -468,10 +468,18 @@ def save_santa_letter_once(user_id, letter_text):
 
 
 def update_santa_letter_reply(user_id, reply_text, status="replied"):
-    db.execute(
-        "UPDATE santa_letters SET reply_text=?,status=? WHERE user_id=?",
-        ((reply_text or "")[:3500], status, user_id),
-    )
+    if status == "replied":
+        # Keep only the one-time submission marker after answering; discard letter content.
+        db.execute(
+            "UPDATE santa_letters SET letter_text='[answered and redacted]',reply_text='',status=? WHERE user_id=?",
+            (status, user_id),
+        )
+    else:
+        # Keep an unprocessed letter locally so an administrator can recover it if needed.
+        db.execute(
+            "UPDATE santa_letters SET reply_text='',status=? WHERE user_id=?",
+            (status, user_id),
+        )
     db.commit()
 
 
