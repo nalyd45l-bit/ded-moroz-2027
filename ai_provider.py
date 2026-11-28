@@ -33,12 +33,17 @@ def _client():
     return _TEXT_CLIENT
 
 
-def _generate_text_sync(prompt: str, instructions: str) -> str:
+def _generate_text_sync(
+    prompt: str,
+    instructions: str,
+    safety_identifier: Optional[str] = None,
+) -> str:
     response = _client().responses.create(
         model=OPENAI_TEXT_MODEL,
         instructions=instructions[:8000],
         input=prompt[:12000],
         max_output_tokens=700,
+        safety_identifier=safety_identifier,
     )
     text = (getattr(response, "output_text", None) or "").strip()
     if not text:
@@ -53,9 +58,13 @@ def _generate_text_sync(prompt: str, instructions: str) -> str:
     return text
 
 
-async def generate_text(prompt: str, instructions: str) -> tuple[str, str]:
+async def generate_text(
+    prompt: str,
+    instructions: str,
+    safety_identifier: Optional[str] = None,
+) -> tuple[str, str]:
     text = await asyncio.wait_for(
-        asyncio.to_thread(_generate_text_sync, prompt, instructions),
+        asyncio.to_thread(_generate_text_sync, prompt, instructions, safety_identifier),
         timeout=80,
     )
     return text, OPENAI_TEXT_MODEL
@@ -114,7 +123,12 @@ def _pcm_to_mp3(pcm: bytes) -> bytes:
     return encoder.encode(pcm) + encoder.flush()
 
 
-async def generate_voice_mp3(text: str, voice: str = "marin", instructions: str = "") -> bytes:
+async def generate_voice_mp3(
+    text: str,
+    voice: str = "marin",
+    instructions: str = "",
+    safety_identifier: Optional[str] = None,
+) -> bytes:
     """Create a short Russian voice note using the current Realtime audio API."""
     if not OPENAI_API_KEY:
         raise RuntimeError("OPENAI_API_KEY is not configured")
@@ -124,6 +138,8 @@ async def generate_voice_mp3(text: str, voice: str = "marin", instructions: str 
     voice = voice if voice in allowed else "marin"
     uri = f"wss://api.openai.com/v1/realtime?model={OPENAI_REALTIME_MODEL}"
     headers = {"Authorization": f"Bearer {OPENAI_API_KEY}"}
+    if safety_identifier:
+        headers["OpenAI-Safety-Identifier"] = safety_identifier[:128]
     audio = bytearray()
 
     async with websockets.connect(
