@@ -307,7 +307,7 @@ async def chat(request: web.Request) -> web.Response:
             logging.exception("Mini App speech transcription failed for %s", user_id)
             santa.record_generation_error(user_id, exc, "speech-to-text")
             return _json_error(
-                "Не удалось распознать запись. Проверь API-ключи и попробуй записать ещё раз.",
+                _friendly_ai_error(exc, "Не удалось распознать голос"),
                 502,
             )
     clean_text = santa.redact_sensitive_text(text_value)
@@ -356,12 +356,12 @@ def _offline_glass_postcard(greeting: str, style: str = "classic") -> bytes:
         "funny": ("#d9f0e5", "#fff0d6", "#477c69", "#e0a75c", "#426c5c"),
     }
     top, bottom, accent, gold, ink = palettes.get(style, palettes["classic"])
-    lines = wrap_text(" ".join((greeting or "").split()), width=29, break_long_words=True)[:6]
+    lines = wrap_text(" ".join((greeting or "").split()), width=37, break_long_words=True)[:4]
     if not lines:
         lines = ["С Новым 2027 годом!", "Пусть сбываются мечты!"]
     line_markup = "\n".join(
-        f'<text x="512" y="{850 + index * 64}" text-anchor="middle" '
-        f'font-family="Georgia,serif" font-size="38" fill="#{ink.lstrip("#")}">'
+        f'<text x="512" y="{970 + index * 48}" text-anchor="middle" '
+        f'font-family="Georgia,serif" font-size="35" fill="{ink}">'
         f'{xml_escape(line)}</text>'
         for index, line in enumerate(lines)
     )
@@ -392,18 +392,18 @@ def _offline_glass_postcard(greeting: str, style: str = "classic") -> bytes:
 <text x="512" y="205" text-anchor="middle" font-family="Arial,sans-serif" font-size="23" font-weight="700" letter-spacing="8" fill="{accent}">НОВОГОДНЯЯ РЕЗИДЕНЦИЯ</text>
 <text x="512" y="282" text-anchor="middle" font-family="Georgia,serif" font-size="65" font-weight="700" fill="{ink}">С Новым 2027 годом!</text>
 <path d="M512 340 L512 405 M478 374 L546 374 M488 350 L536 398 M536 350 L488 398" stroke="{gold}" stroke-width="5" stroke-linecap="round" opacity=".85"/>
-<path d="M512 425 L386 638 H638 Z" fill="{accent}" opacity=".82"/>
-<path d="M512 505 L350 752 H674 Z" fill="{accent}" opacity=".92"/>
-<path d="M512 600 L310 880 H714 Z" fill="{accent}"/>
-<path d="M512 850 L512 950" stroke="{gold}" stroke-width="25" stroke-linecap="round"/>
+<path d="M512 385 L402 570 H622 Z" fill="{accent}" opacity=".82"/>
+<path d="M512 465 L365 690 H659 Z" fill="{accent}" opacity=".92"/>
+<path d="M512 545 L332 790 H692 Z" fill="{accent}"/>
+<path d="M512 760 L512 835" stroke="{gold}" stroke-width="25" stroke-linecap="round"/>
 <g fill="{gold}" stroke="#fff" stroke-width="5">
   <circle cx="512" cy="515" r="16"/><circle cx="435" cy="656" r="15"/><circle cx="590" cy="686" r="15"/>
   <circle cx="388" cy="795" r="15"/><circle cx="637" cy="790" r="15"/><circle cx="512" cy="740" r="17"/>
 </g>
-<path d="M270 975 Q512 920 754 975" fill="none" stroke="#fff" stroke-opacity=".8" stroke-width="4"/>
-<text x="512" y="1030" text-anchor="middle" font-family="Arial,sans-serif" font-size="20" font-weight="800" letter-spacing="5" fill="{accent}">ТВОЁ ПОЗДРАВЛЕНИЕ</text>
+<path d="M270 875 Q512 840 754 875" fill="none" stroke="#fff" stroke-opacity=".8" stroke-width="4"/>
+<text x="512" y="930" text-anchor="middle" font-family="Arial,sans-serif" font-size="20" font-weight="800" letter-spacing="5" fill="{accent}">ТВОЁ ПОЗДРАВЛЕНИЕ</text>
 {line_markup}
-<text x="512" y="1190" text-anchor="middle" font-family="Georgia,serif" font-size="27" font-style="italic" fill="{ink}">С теплом, Дед Мороз и Снегурочка</text>
+<text x="512" y="1195" text-anchor="middle" font-family="Georgia,serif" font-size="25" font-style="italic" fill="{ink}">С теплом, Дед Мороз и Снегурочка</text>
 <text x="512" y="1245" text-anchor="middle" font-family="Arial,sans-serif" font-size="19" letter-spacing="7" fill="{accent}">✦ ❄ ✦ ❄ ✦</text>
 </svg>'''
     return svg.encode("utf-8")
