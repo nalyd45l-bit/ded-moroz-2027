@@ -43,6 +43,13 @@ def _generate_text_sync(prompt: str, instructions: str) -> str:
     text = (getattr(response, "output_text", None) or "").strip()
     if not text:
         raise RuntimeError("OpenAI returned an empty text response")
+    moderation = _client().moderations.create(
+        model="omni-moderation-latest",
+        input=text,
+    )
+    results = getattr(moderation, "results", None) or []
+    if results and getattr(results[0], "flagged", False):
+        raise RuntimeError("Generated text did not pass the safety moderation check")
     return text
 
 
@@ -54,7 +61,11 @@ async def generate_text(prompt: str, instructions: str) -> tuple[str, str]:
     return text, OPENAI_TEXT_MODEL
 
 
-def _generate_image_sync(prompt: str, reference_image: Optional[bytes] = None) -> bytes:
+def _generate_image_sync(
+    prompt: str,
+    reference_image: Optional[bytes] = None,
+    safety_identifier: Optional[str] = None,
+) -> bytes:
     client = _client()
     if reference_image:
         result = client.images.edit(
@@ -64,6 +75,7 @@ def _generate_image_sync(prompt: str, reference_image: Optional[bytes] = None) -
             size="1024x1536",
             quality="medium",
             output_format="png",
+            safety_identifier=safety_identifier,
         )
     else:
         result = client.images.generate(
@@ -72,6 +84,7 @@ def _generate_image_sync(prompt: str, reference_image: Optional[bytes] = None) -
             size="1024x1536",
             quality="medium",
             output_format="png",
+            safety_identifier=safety_identifier,
         )
     items = getattr(result, "data", None) or []
     encoded = getattr(items[0], "b64_json", None) if items else None
@@ -80,9 +93,13 @@ def _generate_image_sync(prompt: str, reference_image: Optional[bytes] = None) -
     return base64.b64decode(encoded)
 
 
-async def generate_image(prompt: str, reference_image: Optional[bytes] = None) -> bytes:
+async def generate_image(
+    prompt: str,
+    reference_image: Optional[bytes] = None,
+    safety_identifier: Optional[str] = None,
+) -> bytes:
     return await asyncio.wait_for(
-        asyncio.to_thread(_generate_image_sync, prompt, reference_image),
+        asyncio.to_thread(_generate_image_sync, prompt, reference_image, safety_identifier),
         timeout=150,
     )
 
