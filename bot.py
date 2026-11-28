@@ -25,6 +25,7 @@ from aiogram.types import (
     BufferedInputFile,
     InlineKeyboardMarkup,
     InlineKeyboardButton,
+    WebAppInfo,
 )
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.fsm.context import FSMContext
@@ -40,6 +41,7 @@ from ai_provider import (
 )
 
 BOT_TOKEN = os.getenv("BOT_TOKEN", "")
+WEBAPP_URL = os.getenv("WEBAPP_URL", "").strip()
 
 MODEL_CANDIDATES = [OPENAI_TEXT_MODEL]
 MODEL_TIMEOUT_SECONDS = 80
@@ -930,6 +932,13 @@ def menu_keyboard(user_id=None):
     rows.append([
         InlineKeyboardButton(text="✨  ЕЩЁ ВОЗМОЖНОСТИ", callback_data="menu:more")
     ])
+    if WEBAPP_URL:
+        rows.append([
+            InlineKeyboardButton(
+                text="🌟  ОТКРЫТЬ НОВОГОДНЮЮ РЕЗИДЕНЦИЮ",
+                web_app=WebAppInfo(url=WEBAPP_URL),
+            )
+        ])
     if user_id is not None and is_admin(user_id):
         rows.append([InlineKeyboardButton(text="⚙️  АДМИН-ПАНЕЛЬ", callback_data="admin:home")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
