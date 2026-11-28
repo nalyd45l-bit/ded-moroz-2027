@@ -43,6 +43,7 @@ from ai_provider import (
     GEMINI_TEXT_MODEL,
     GEMINI_IMAGE_MODEL,
     GEMINI_TTS_MODEL,
+    configured_provider_names,
 )
 
 BOT_TOKEN = os.getenv("BOT_TOKEN", "")
@@ -1905,6 +1906,36 @@ async def menu_command(message: Message, state: FSMContext):
 @dp.message(Command("talk"))
 async def talk_command(message: Message, state: FSMContext):
     await begin_santa_talk(message, state)
+
+
+@dp.message(Command("aistatus"))
+async def ai_status_command(message: Message):
+    """Admin-only diagnostic: show provider presence without revealing secrets."""
+    if not is_admin(message.from_user.id):
+        await message.answer("Эта проверка доступна только администратору.")
+        return
+    providers = configured_provider_names()
+    if providers:
+        status = "Подключённые API-ключи: " + ", ".join(providers) + "."
+        next_step = (
+            "Ключи найдены в окружении бота. Теперь проверь реальный голос командой /voicecheck. "
+            "Если проверка не пройдёт, причина будет записана в закрытый журнал Railway."
+        )
+    else:
+        status = "Бот не видит ни одного API-ключа генерации."
+        next_step = (
+            "Нужны именно API-ключи, а не адреса Gmail и не подписка ChatGPT. "
+            "В Railway → Variables добавь OPENAI_API_KEY и/или GEMINI_API_KEY "
+            "(ключ Google AI Studio), затем дождись нового Deploy."
+        )
+    await message.answer(
+        "🔧 <b>ПРОВЕРКА AI-СЕРВИСОВ</b>\n\n"
+        + html.escape(status)
+        + "\n\n"
+        + html.escape(next_step)
+        + "\n\nСекретные значения ключей никогда не показываются.",
+        parse_mode="HTML",
+    )
 
 
 @dp.message(Command("voicecheck"))
