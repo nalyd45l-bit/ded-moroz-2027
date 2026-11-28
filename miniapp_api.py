@@ -39,7 +39,6 @@ def validate_telegram_init_data(init_data: str, bot_token: str, now: int | None 
         raise ValueError("Открой приложение через Telegram.")
     pairs = dict(parse_qsl(init_data, keep_blank_values=True, strict_parsing=False))
     received_hash = pairs.pop("hash", "")
-    pairs.pop("signature", None)
     if not received_hash or len(received_hash) != 64:
         raise ValueError("Не удалось подтвердить сессию Telegram.")
     check_string = "\n".join(f"{key}={value}" for key, value in sorted(pairs.items()))
