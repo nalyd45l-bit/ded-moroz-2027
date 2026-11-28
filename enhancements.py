@@ -147,6 +147,7 @@ def _ensure_schema(db):
     """)
     # Keep display names and usernames out of contest records; Telegram user_id is enough for delivery.
     db.execute("UPDATE parent_entries SET username='', first_name=''")
+    db.execute("UPDATE contest_draws SET winner_username=''")
     db.commit()
 
 
