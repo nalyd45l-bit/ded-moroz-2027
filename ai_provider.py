@@ -491,7 +491,41 @@ async def _generate_openai_voice_mp3(
     instructions: str,
     safety_identifier: Optional[str],
 ) -> bytes:
-    realtime_errors = []
+    """Prefer the stable Speech API; fall back to Realtime if it is unavailable."""
+    errors = []
+    speech_model = os.getenv("OPENAI_SPEECH_FALLBACK_MODEL", "gpt-4o-mini-tts").strip()
+    if speech_model:
+        def _speech_primary():
+            allowed = {
+                "alloy", "ash", "ballad", "coral", "echo", "fable",
+                "onyx", "nova", "sage", "shimmer", "verse", "marin", "cedar",
+            }
+            selected_voice = voice if voice in allowed else "marin"
+            params = {
+                "model": speech_model,
+                "voice": selected_voice,
+                "input": (text or "")[:4096],
+                "response_format": "mp3",
+            }
+            if instructions:
+                params["instructions"] = instructions[:4096]
+            request_options = {}
+            if safety_identifier:
+                request_options["extra_headers"] = {
+                    "OpenAI-Safety-Identifier": safety_identifier[:128]
+                }
+            response = _client().audio.speech.create(**params, **request_options)
+            audio_bytes = response.read()
+            if not audio_bytes:
+                raise RuntimeError("Speech API returned an empty audio file")
+            return audio_bytes
+
+        try:
+            return await asyncio.wait_for(asyncio.to_thread(_speech_primary), timeout=90)
+        except Exception as exc:
+            errors.append(f"Speech API {speech_model}: {str(exc)[:150]}")
+            logging.warning("OpenAI Speech API failed; trying Realtime: %s", str(exc)[:200])
+
     realtime_models = [
         OPENAI_REALTIME_MODEL,
         os.getenv("OPENAI_REALTIME_FALLBACK_MODEL", "gpt-realtime-2.1").strip(),
@@ -505,38 +539,10 @@ async def _generate_openai_voice_mp3(
                 return audio_bytes
             raise RuntimeError("Realtime API returned an empty audio file")
         except Exception as exc:
-            realtime_errors.append(f"{realtime_model}: {str(exc)[:150]}")
+            errors.append(f"{realtime_model}: {str(exc)[:150]}")
             logging.warning("OpenAI realtime voice model %s failed: %s", realtime_model, str(exc)[:180])
 
-    fallback_model = os.getenv("OPENAI_SPEECH_FALLBACK_MODEL", "gpt-4o-mini-tts").strip()
-    if fallback_model:
-        def _speech_fallback():
-            allowed = {
-                "alloy", "ash", "ballad", "coral", "echo", "fable",
-                "onyx", "nova", "sage", "shimmer", "verse", "marin", "cedar",
-            }
-            selected_voice = voice if voice in allowed else "marin"
-            params = {
-                "model": fallback_model,
-                "voice": selected_voice,
-                "input": (text or "")[:4096],
-                "response_format": "mp3",
-            }
-            if instructions:
-                params["instructions"] = instructions[:4096]
-            if safety_identifier:
-                params["extra_headers"] = {"OpenAI-Safety-Identifier": safety_identifier[:128]}
-            response = _client().audio.speech.create(**params)
-            audio_bytes = response.read()
-            if not audio_bytes:
-                raise RuntimeError("Speech API returned an empty audio file")
-            return audio_bytes
-        try:
-            return await asyncio.wait_for(asyncio.to_thread(_speech_fallback), timeout=80)
-        except Exception as exc:
-            realtime_errors.append(f"Speech fallback: {str(exc)[:150]}")
-    raise RuntimeError("; ".join(realtime_errors) or "OpenAI voice generation failed")
-
+    raise RuntimeError("; ".join(errors) or "OpenAI voice generation failed")
 
 async def generate_voice_mp3(
     text: str,
@@ -587,7 +593,7 @@ async def transcribe_audio(
             result = _client().audio.transcriptions.create(
                 model=model,
                 file=(safe_filename, audio_data, safe_content_type),
-                languages=["ru"],
+                language="ru",
                 prompt="Русская речь. Новогодняя тематика: Дед Мороз, Снегурочка, резиденция.",
             )
             return (getattr(result, "text", "") or "").strip()
