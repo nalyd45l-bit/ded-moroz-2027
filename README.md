@@ -106,7 +106,7 @@ GitHub Actions публикует папку `webapp/` через GitHub Pages. 
 | `ENABLE_IMAGE_GENERATION` | `false` | Разрешить администратору включать генерацию картинок |
 | `IMAGE_DAILY_LIMIT` | `3` | Лимит открыток на пользователя в сутки, максимум 3 |
 | `DAILY_FREE_LIMIT` | `120` | Лимит текстовых предсказаний на пользователя в сутки |
-| `LETTER_DAILY_LIMIT` | `120` | Лимит обычных писем на пользователя в сутки |
+
 
 Подписка ChatGPT и OpenAI API оплачиваются отдельно. Для работы бота нужен API-ключ и активный API-биллинг. Доступность image-генерации может требовать верификации организации в OpenAI. Официальная документация: https://developers.openai.com/api/docs/guides/image-generation
 
