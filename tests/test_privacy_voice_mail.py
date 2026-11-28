@@ -59,6 +59,13 @@ class PrivacyAndVoiceMailTests(unittest.TestCase):
         bot.clear_talk_history(50505)
         self.assertEqual(bot.get_talk_history(50505), [])
 
+    def test_daily_talk_quota_survives_history_pruning(self):
+        for index in range(20):
+            bot.add_talk_message(60606, "user", f"turn {index}")
+            bot.add_talk_message(60606, "assistant", f"reply {index}")
+        self.assertEqual(bot.talk_count_today(60606), 20)
+        self.assertEqual(len(bot.get_talk_history(60606, limit=30)), 16)
+
     def test_obvious_contact_details_are_redacted(self):
         text = bot.redact_sensitive_text(
             "Моя почта test@example.com, телефон +49 123 456 7890."
