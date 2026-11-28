@@ -15,6 +15,7 @@ from zoneinfo import ZoneInfo
 from urllib.parse import quote
 
 from aiogram import F
+from aiogram.dispatcher.event.bases import SkipHandler
 from aiogram.filters import Command
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.fsm.context import FSMContext
@@ -24,10 +25,14 @@ from aiogram.types import (
 )
 
 try:
-    from ai_provider import generate_text, generate_voice_mp3, has_openai
+    from ai_provider import (
+        generate_text, generate_voice_mp3, transcribe_audio as provider_transcribe_audio,
+        has_openai,
+    )
 except Exception:  # local templates remain available if the optional provider is unavailable
     generate_text = None
     generate_voice_mp3 = None
+    provider_transcribe_audio = None
     def has_openai():
         return False
 
@@ -667,9 +672,8 @@ def register_enhancements(dp, bot, db, admin_ids, is_admin):
             ]),
         )
 
-    @dp.message(ParentContestForm.city, F.text)
-    async def parent_city(message: Message, state: FSMContext):
-        city = (message.text or "").strip()
+    async def handle_parent_city(message: Message, state: FSMContext, city_text: str):
+        city = (city_text or "").strip()
         blocked = re.search(r"\d|@|\b(strasse|straße|street|road|hausnummer|wohnung|postcode|postleitzahl|zip)\b", city, re.I)
         if not 2 <= len(city) <= 70 or blocked:
             await message.answer("Напишите только название города — без улицы, адреса, индекса и телефона.")
@@ -682,16 +686,15 @@ def register_enhancements(dp, bot, db, admin_ids, is_admin):
             "конкретный подарок. Чтобы я легко его нашёл в письме, начните первую строку так:\n"
             "<code>Подарок: велосипед</code>\n\n"
             "А ниже напишите всё, что хотите сказать Дедушке Морозу. "
-            "Не указывайте имя ребёнка, адрес, телефон или школу.",
+            "Не указывайте имя ребёнка, адрес, телефон или школу. Можно написать или надиктовать.",
             parse_mode="HTML",
             reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-                [InlineKeyboardButton(text="✖  ОТМЕНА", callback_data="parent:cancel")]
+                [InlineKeyboardButton(text="✖ Отмена", callback_data="parent:cancel")]
             ]),
         )
 
-    @dp.message(ParentContestForm.letter, F.text)
-    async def parent_letter(message: Message, state: FSMContext):
-        letter = (message.text or "").strip()
+    async def handle_parent_letter(message: Message, state: FSMContext, letter_text: str):
+        letter = (letter_text or "").strip()
         if len(letter) < 12:
             await message.answer("Письмо получилось совсем коротким. Напишите хотя бы пару предложений и укажите подарок первой строкой.")
             return
@@ -723,7 +726,7 @@ def register_enhancements(dp, bot, db, admin_ids, is_admin):
                 "🎅 Ваше письмо уже зарегистрировано! Одна заявка от одного Telegram-аккаунта. "
                 "Спасибо, что участвуете!",
                 reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-                    [InlineKeyboardButton(text="🏠  ГЛАВНОЕ МЕНЮ", callback_data="menu:home")]
+                    [InlineKeyboardButton(text="🏠 Главное меню", callback_data="menu:home")]
                 ]),
             )
             return
@@ -741,7 +744,7 @@ def register_enhancements(dp, bot, db, admin_ids, is_admin):
             + sync_note,
             parse_mode="HTML",
             reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-                [InlineKeyboardButton(text="🎄  В РЕЗИДЕНЦИЮ", callback_data="menu:home")]
+                [InlineKeyboardButton(text="🎄 В резиденцию", callback_data="menu:home")]
             ]),
         )
         try:
@@ -751,11 +754,61 @@ def register_enhancements(dp, bot, db, admin_ids, is_admin):
                 "Хо-хо-хо! Ваше письмо получено. Я бережно записал вашу мечту в волшебную книгу. "
                 "Спасибо за доверие и новогоднее настроение!",
                 caption="🎅 Голосовое подтверждение от Деда Мороза. Голос создан с помощью ИИ.",
-                user_id=message.from_user.id,
+                user_id=user.id,
                 filename="ded-moroz-parent-mail-confirmation.mp3",
             )
         except Exception as exc:
             logging.warning("Could not voice parent-mail confirmation: %s", str(exc)[:180])
+
+    @dp.message(ParentContestForm.city, F.text)
+    async def parent_city(message: Message, state: FSMContext):
+        await handle_parent_city(message, state, message.text or "")
+
+    @dp.message(ParentContestForm.letter, F.text)
+    async def parent_letter(message: Message, state: FSMContext):
+        await handle_parent_letter(message, state, message.text or "")
+
+    @dp.message(F.audio)
+    @dp.message(F.voice)
+    async def parent_voice_message(message: Message, state: FSMContext):
+        current_state = await state.get_state()
+        if current_state not in {ParentContestForm.city.state, ParentContestForm.letter.state}:
+            raise SkipHandler
+        if not has_openai() or not provider_transcribe_audio:
+            await message.answer("Голосовая запись недоступна: администратору нужно подключить OPENAI_API_KEY.")
+            return
+        media = message.voice or message.audio
+        if media is None:
+            raise SkipHandler
+        status = await message.answer("🎧 Слушаю вашу запись…")
+        try:
+            telegram_file = await bot.get_file(media.file_id)
+            downloaded = await bot.download_file(telegram_file.file_path)
+            audio_data = downloaded.read()
+            if not audio_data:
+                raise RuntimeError("Пустая аудиозапись")
+            if message.voice:
+                filename, content_type = "parent-voice.ogg", "audio/ogg"
+            else:
+                filename = getattr(media, "file_name", None) or "parent-audio.mp3"
+                content_type = getattr(media, "mime_type", None) or "audio/mpeg"
+            transcript, model = await provider_transcribe_audio(audio_data, filename, content_type)
+            if not transcript.strip():
+                raise RuntimeError("Не удалось распознать речь")
+            await status.delete()
+            logging.info("Parent form voice transcribed for user %s using %s", message.from_user.id, model)
+            if current_state == ParentContestForm.city.state:
+                await handle_parent_city(message, state, transcript[:70])
+            else:
+                await handle_parent_letter(message, state, transcript[:1600])
+        except Exception as exc:
+            logging.exception("Parent form voice transcription failed for user %s", message.from_user.id)
+            try:
+                await status.edit_text(
+                    "🌨 Не удалось распознать запись. Попробуйте ещё раз или напишите текстом."
+                )
+            except Exception:
+                await message.answer("🌨 Не удалось распознать запись. Попробуйте написать текстом.")
 
     @dp.callback_query(F.data == "menu:daily")
     async def daily_menu(callback: CallbackQuery):
