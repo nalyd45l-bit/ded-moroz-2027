@@ -593,7 +593,7 @@ async def transcribe_audio(
             result = _client().audio.transcriptions.create(
                 model=model,
                 file=(safe_filename, audio_data, safe_content_type),
-                language="ru",
+                languages=["ru"],
                 prompt="Русская речь. Новогодняя тематика: Дед Мороз, Снегурочка, резиденция.",
             )
             return (getattr(result, "text", "") or "").strip()
