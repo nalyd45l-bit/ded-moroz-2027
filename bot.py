@@ -1949,7 +1949,7 @@ async def ai_status_command(message: Message):
 
 @dp.message(Command("aidiagnostics"))
 async def ai_diagnostics_command(message: Message):
-    """Admin-only live check of text, image, speech and transcription for both providers."""
+    """Admin-only live check of text, image, speech, transcription and Gemini video."""
     if not is_admin(message.from_user.id):
         await message.answer("Эта проверка доступна только администратору.")
         return
@@ -1958,8 +1958,8 @@ async def ai_diagnostics_command(message: Message):
         return
     status = await message.answer(
         "🧪 <b>ПОЛНАЯ ПРОВЕРКА AI-СЕРВИСОВ</b>\n\n"
-        "Проверяю отдельно OpenAI и Gemini: текст, генерацию изображения, голос и распознавание речи. "
-        "Проверка создаёт тестовые медиа и может расходовать API-баланс. Это займёт несколько минут.",
+        "Проверяю отдельно OpenAI и Gemini: текст, изображение, голос и распознавание речи; Gemini дополнительно проверяется на генерацию видео. "
+        "Создаются платные тестовые медиа, включая короткое AI-видео. Это может расходовать API-баланс и займёт несколько минут.",
         parse_mode="HTML",
     )
     try:
@@ -1973,12 +1973,15 @@ async def ai_diagnostics_command(message: Message):
             if checks.get("configured") is False:
                 lines.append("⚪ API-ключ не настроен")
                 continue
-            for key, label in (
+            check_list = [
                 ("text", "Текст"),
                 ("image", "Картинки"),
                 ("voice", "Озвучка"),
                 ("transcription", "Распознавание речи"),
-            ):
+            ]
+            if provider == "Gemini":
+                check_list.append(("video", "AI-видео"))
+            for key, label in check_list:
                 item = checks.get(key, {})
                 ok = bool(item.get("ok"))
                 total_ok += int(ok)
