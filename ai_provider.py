@@ -29,11 +29,11 @@ GEMINI_API_KEY = (
     or os.getenv("GEMINI_API_TOKEN", "").strip()
 )
 OPENAI_TEXT_MODEL = os.getenv("OPENAI_TEXT_MODEL", "gpt-6.2-astra").strip()
-OPENAI_IMAGE_MODEL = os.getenv("OPENAI_IMAGE_MODEL", "gpt-image-2.6-flare").strip()
+OPENAI_IMAGE_MODEL = os.getenv("OPENAI_IMAGE_MODEL", "gpt-image-2.6-sunburst").strip()
 OPENAI_REALTIME_MODEL = os.getenv("OPENAI_REALTIME_MODEL", "gpt-realtime-2.1-mini").strip()
 
 GEMINI_TEXT_MODEL = os.getenv("GEMINI_TEXT_MODEL", "gemini-3.8-flash").strip()
-GEMINI_IMAGE_MODEL = os.getenv("GEMINI_IMAGE_MODEL", "gemini-nano-banana-2.1").strip()
+GEMINI_IMAGE_MODEL = os.getenv("GEMINI_IMAGE_MODEL", "gemini-3-pro-image").strip()
 GEMINI_VIDEO_MODEL = os.getenv("GEMINI_VIDEO_MODEL", "gemini-omni-1.2-flash").strip()
 GEMINI_TTS_MODEL = os.getenv("GEMINI_TTS_MODEL", "gemini-3.8-flash-tts").strip()
 GEMINI_TTS_FALLBACK_MODEL = os.getenv(
@@ -184,11 +184,36 @@ def _generate_gemini_image_sync(
             "data": base64.b64encode(reference_image).decode("ascii"),
             "mime_type": "image/jpeg",
         })
-    response = _gemini_interaction({
-        "model": GEMINI_IMAGE_MODEL,
-        "input": inputs,
-    }, timeout=180)
-    return _interaction_media(response, "image")
+
+    errors = []
+    candidates = list(dict.fromkeys(
+        model for model in (GEMINI_IMAGE_MODEL, "gemini-3.1-flash-image", "gemini-nano-banana-2.1")
+        if model
+    ))
+    for model in candidates:
+        try:
+            response = _gemini_interaction({
+                "model": model,
+                "input": inputs,
+            }, timeout=180)
+            image = _interaction_media(response, "image")
+            if not image:
+                raise RuntimeError("Google AI returned an empty image")
+            return image
+        except Exception as exc:
+            detail = str(exc)[:180]
+            errors.append(f"{model}: {detail}")
+            lowered = detail.lower()
+            if any(term in lowered for term in (
+                "429", "quota", "rate limit", "billing", "resource_exhausted",
+                "payment required", "no credits",
+            )):
+                raise RuntimeError(f"Google image billing/quota error: {detail}") from exc
+            logging.warning(
+                "Google image model %s failed; trying compatible fallback: %s",
+                model, detail,
+            )
+    raise RuntimeError("All Google image models failed: " + "; ".join(errors))
 
 
 
@@ -448,7 +473,7 @@ def _generate_image_sync(
                     image=("reference.jpg", reference_image, "image/jpeg"),
                     prompt=prompt[:12000],
                     size="1024x1536",
-                    quality="medium",
+                    quality="high",
                     output_format="png",
                 )
             else:
