@@ -1,7 +1,7 @@
-"""AI provider adapter for Ded Moroz 2027.
+"""Automatic AI provider adapter for Ded Moroz 2027.
 
-OpenAI API is optional: without an API key the bot keeps working with safe local
-templates, while AI images and generated audio remain disabled.
+OpenAI and Google Gemini are selected server-side with automatic failover.
+Without either API key, the bot can use its safe local text templates.
 """
 import asyncio
 import base64
