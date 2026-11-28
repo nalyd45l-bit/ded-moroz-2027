@@ -168,6 +168,18 @@ def _sheet_range_url(a1_range):
     return f"https://sheets.googleapis.com/v4/spreadsheets/{SHEET_ID}/values/{encoded}"
 
 
+def _verify_google_sheet():
+    session = _service_session()
+    if session is None:
+        raise RuntimeError("GOOGLE_SHEET_ID or GOOGLE_SERVICE_ACCOUNT_JSON is missing")
+    response = session.get(_sheet_range_url("'Заявки'!A1:J1"), timeout=20)
+    response.raise_for_status()
+    values = response.json().get("values", [])
+    if not values or len(values[0]) < 10:
+        raise RuntimeError("The 'Заявки' sheet does not contain the expected 10-column header")
+    return values[0]
+
+
 def _append_sheet_row(sheet_name, values, dedupe_user_id=None):
     session = _service_session()
     if session is None:
@@ -845,9 +857,20 @@ def register_enhancements(dp, bot, db, admin_ids, is_admin):
                 parse_mode="HTML",
             )
             return
+        try:
+            headers = await asyncio.to_thread(_verify_google_sheet)
+        except Exception as exc:
+            await message.answer(
+                "Не удалось проверить Google-таблицу. Проверь, что сервисный аккаунт добавлен "
+                "в таблицу как редактор и заголовки листа «Заявки» не менялись.\n\n"
+                f"Техническая ошибка: <code>{html.escape(str(exc)[:300])}</code>",
+                parse_mode="HTML",
+            )
+            return
         _set_setting(db, "contest_open", "1")
         await message.answer(
-            "🎄 Приём заявок открыт. Проверь полные правила и территорию доставки перед публичным приглашением участников."
+            "🎄 Приём заявок открыт! Google Sheets проверена, все 10 колонок на месте. "
+            "Проверь полные правила и территорию доставки перед публичным приглашением участников."
         )
 
     @dp.message(Command("contestdraft"))
@@ -873,6 +896,37 @@ def register_enhancements(dp, bot, db, admin_ids, is_admin):
         await message.answer(
             "<b>Черновик правил для проверки и публикации</b>\n\n"
             + html.escape(draft),
+            parse_mode="HTML",
+        )
+
+    @dp.message(Command("sheetcheck"))
+    async def sheet_check(message: Message):
+        if not is_admin(message.from_user.id):
+            return
+        try:
+            headers = await asyncio.to_thread(_verify_google_sheet)
+            await message.answer(
+                "✅ Google Sheets доступна. Заголовки листа «Заявки» проверены.\n"
+                f"Колонок: <b>{len(headers)}</b>.",
+                parse_mode="HTML",
+            )
+        except Exception as exc:
+            await message.answer(
+                "❌ Не удалось подключиться к Google Sheets. Проверь GOOGLE_SHEET_ID, "
+                "GOOGLE_SERVICE_ACCOUNT_JSON и доступ сервисного аккаунта.\n\n"
+                f"<code>{html.escape(str(exc)[:350])}</code>",
+                parse_mode="HTML",
+            )
+
+    @dp.message(Command("syncsheet"))
+    async def sheet_sync(message: Message):
+        if not is_admin(message.from_user.id):
+            return
+        await sync_pending_entries(db)
+        total = db.execute("SELECT COUNT(*) AS n FROM parent_entries").fetchone()["n"]
+        synced = db.execute("SELECT COUNT(*) AS n FROM parent_entries WHERE sheet_synced=1").fetchone()["n"]
+        await message.answer(
+            f"🔄 Синхронизация завершена. В таблице: <b>{synced}</b> из <b>{total}</b> заявок.",
             parse_mode="HTML",
         )
 
