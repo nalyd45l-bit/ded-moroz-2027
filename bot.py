@@ -44,8 +44,8 @@ WEBAPP_URL = os.getenv("WEBAPP_URL", "").strip()
 MODEL_CANDIDATES = [OPENAI_TEXT_MODEL]
 MODEL_TIMEOUT_SECONDS = 80
 USER_COOLDOWN_SECONDS = 12
-DAILY_FREE_LIMIT = 5
-LETTER_DAILY_LIMIT = max(1, int(os.getenv("LETTER_DAILY_LIMIT", "3")))
+DAILY_FREE_LIMIT = max(1, int(os.getenv("DAILY_FREE_LIMIT", "120")))
+LETTER_DAILY_LIMIT = max(1, int(os.getenv("LETTER_DAILY_LIMIT", "120")))
 TTS_MODEL = OPENAI_REALTIME_MODEL
 TTS_VOICE = "marin"
 IMAGE_MODEL = OPENAI_IMAGE_MODEL
@@ -1812,6 +1812,25 @@ async def callback_cancel(callback: CallbackQuery, state: FSMContext):
 
 # ---------- ADMIN PANEL ----------
 
+@dp.message(Command("settextlimit"))
+async def set_text_limit_command(message: Message):
+    global DAILY_FREE_LIMIT, LETTER_DAILY_LIMIT
+    if not is_admin(message.from_user.id):
+        return
+    parts = (message.text or "").split()
+    if len(parts) != 2 or not parts[1].isdigit():
+        await message.answer("Использование: <code>/settextlimit 120</code> (от 1 до 500).", parse_mode="HTML")
+        return
+    value = min(500, max(1, int(parts[1])))
+    DAILY_FREE_LIMIT = value
+    LETTER_DAILY_LIMIT = value
+    set_bot_setting("text_daily_limit", value)
+    await message.answer(
+        f"✍️ Лимит текстовых предсказаний и писем установлен: <b>{value} в сутки</b> на пользователя.",
+        parse_mode="HTML",
+    )
+
+
 @dp.message(Command("setimagelimit"))
 async def set_image_limit_command(message: Message):
     global IMAGE_DAILY_LIMIT
@@ -2608,12 +2627,19 @@ async def fallback_message(message: Message, state: FSMContext):
 
 
 async def main():
-    global bot_username, IMAGE_DAILY_LIMIT, IMAGE_FEATURE_ENABLED
+    global bot_username, IMAGE_DAILY_LIMIT, IMAGE_FEATURE_ENABLED, DAILY_FREE_LIMIT, LETTER_DAILY_LIMIT
 
     if not BOT_TOKEN:
         raise SystemExit("Set BOT_TOKEN in Railway Variables.")
 
     init_db()
+    saved_text_limit = get_bot_setting("text_daily_limit", "")
+    if saved_text_limit:
+        try:
+            DAILY_FREE_LIMIT = max(1, min(500, int(saved_text_limit)))
+            LETTER_DAILY_LIMIT = DAILY_FREE_LIMIT
+        except ValueError:
+            pass
     saved_limit = get_bot_setting("image_daily_limit", "")
     if saved_limit:
         try:
