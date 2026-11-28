@@ -317,8 +317,10 @@ async def chat(request: web.Request) -> web.Response:
         return _json_error("Дед Мороз уже отвечает. Подожди немного.", 409)
     santa.active_users.add(user_id)
     try:
-        santa.add_talk_message(user_id, "user", clean_text)
+        # Generate first; persist both sides only after a successful reply.
+        # This prevents failed voice/text requests leaving ghost messages in history.
         reply, model = await santa.generate_santa_talk_reply(user_id, clean_text)
+        santa.add_talk_message(user_id, "user", clean_text)
         santa.add_talk_message(user_id, "assistant", reply)
         audio = None
         voice_error = ""
