@@ -659,7 +659,6 @@
           ctx.fillStyle="rgba(255,255,255,.95)";
           flakes.forEach(f=>{f.y+=f.v;f.x+=f.drift;if(f.y>970){f.y=-10;f.x=Math.random()*720;}if(f.x<0)f.x=720;if(f.x>720)f.x=0;
             ctx.beginPath();ctx.arc(f.x,f.y,f.r,0,Math.PI*2);ctx.fill();});
-          ctx.restore();
           if(elapsed<duration)requestAnimationFrame(draw);else setTimeout(()=>{if(recorder.state!=="inactive")recorder.stop();},180);
         }
         requestAnimationFrame(draw);
