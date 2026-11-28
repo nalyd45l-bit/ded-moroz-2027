@@ -38,7 +38,7 @@ except Exception:  # local templates remain available if the optional provider i
 
 TZ_NAME = os.getenv("BOT_TIMEZONE", "Europe/Berlin")
 TZ = ZoneInfo(TZ_NAME)
-SHEET_ID = os.getenv("GOOGLE_SHEET_ID", "15TBgy-PU0Kh9B-hh1PN8oo3qrfM_gsIa5nLKDtRbuOU").strip()
+SHEET_ID = os.getenv("GOOGLE_SHEET_ID", "").strip() or "15TBgy-PU0Kh9B-hh1PN8oo3qrfM_gsIa5nLKDtRbuOU"
 SHEET_HEADERS = [
     "Дата и время",
     "Ник Telegram",
@@ -198,9 +198,13 @@ def _sheet_range_url(a1_range):
 
 
 def _verify_google_sheet():
+    if not SHEET_ID:
+        raise RuntimeError("GOOGLE_SHEET_ID is missing")
+    if not os.getenv("GOOGLE_SERVICE_ACCOUNT_JSON", "").strip():
+        raise RuntimeError("GOOGLE_SERVICE_ACCOUNT_JSON is missing in Railway Variables")
     session = _service_session()
     if session is None:
-        raise RuntimeError("GOOGLE_SHEET_ID or GOOGLE_SERVICE_ACCOUNT_JSON is missing")
+        raise RuntimeError("Could not initialize Google Sheets service-account session")
     response = session.get(_sheet_range_url("'Заявки'!A1:J1"), timeout=20)
     response.raise_for_status()
     values = response.json().get("values", [])
