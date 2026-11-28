@@ -19,6 +19,7 @@ class MiniAppRootRouteTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn("text/html", response.headers.get("Content-Type", ""))
             self.assertIn("Резиденция Деда Мороза", body)
             self.assertNotIn("Index of /", body)
+            self.assertIn("no-store", response.headers.get("Cache-Control", ""))
 
     async def test_index_html_alias_and_favicon_are_handled(self):
         async with TestClient(TestServer(miniapp_api.create_app(None))) as client:
