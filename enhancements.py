@@ -456,6 +456,33 @@ async def daily_dispatch_loop(bot, db):
 def register_enhancements(dp, bot, db, admin_ids, is_admin):
     _ensure_schema(db)
 
+    @dp.message(F.web_app_data)
+    async def mini_app_action(message: Message, state: FSMContext):
+        try:
+            payload = json.loads(message.web_app_data.data or "{}")
+            action = payload.get("action", "")
+        except Exception:
+            action = ""
+        routes = {
+            "predict": ("🎁  ПОЛУЧИТЬ ПОЗДРАВЛЕНИЕ", "menu:predict"),
+            "postcards": ("🖼  ОТКРЫТЬ МАСТЕРСКУЮ ОТКРЫТОК", "menu:postcards"),
+            "parents": ("💌  ПОЧТА ДЛЯ РОДИТЕЛЕЙ", "menu:parents"),
+            "story": ("📖  РАССКАЗАТЬ СКАЗКУ", "menu:story"),
+            "joke": ("😂  РАССМЕШИТЬ МЕНЯ", "menu:joke"),
+            "daily": ("🔔  ЕЖЕДНЕВНАЯ ПОЧТА", "menu:daily"),
+        }
+        if action not in routes:
+            await message.answer("Не понял выбор. Открой резиденцию ещё раз через /start.")
+            return
+        label, callback_data = routes[action]
+        await message.answer(
+            "✨ <b>Выбор принят!</b> Нажми кнопку, чтобы продолжить.",
+            parse_mode="HTML",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+                [InlineKeyboardButton(text=label, callback_data=callback_data)]
+            ]),
+        )
+
     @dp.callback_query(F.data == "menu:parents")
     async def parent_mail_start(callback: CallbackQuery, state: FSMContext):
         await callback.answer()
