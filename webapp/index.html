@@ -319,7 +319,7 @@
         '<div class="chat-compose"><textarea class="field" id="chat-text" rows="1" placeholder="Напиши сообщение…"></textarea>'+
         '<button class="mic" id="mic" title="Записать голосовое">🎙️</button><button class="btn" id="chat-send">➤</button></div>'+
         '<button class="btn secondary full" id="chat-reset">🧹 Очистить историю разговора</button>'+
-        '<div class="status" id="chat-status">Голосовые записи распознаются через подключённый OpenAI или Gemini API.</div></div>');
+        '<div class="status" id="chat-status">Голосовые записи распознаются защищённым голосовым сервисом.</div></div>');
       const list=document.getElementById("chat-list");list.scrollTop=list.scrollHeight;
       document.getElementById("chat-send").addEventListener("click",()=>sendChatText());
       document.getElementById("chat-text").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();sendChatText();}});
@@ -406,7 +406,7 @@
         '<h3 style="margin-top:14px">Стиль открытки</h3><div class="row">'+
         '<button class="choice active" data-style="classic">🎄 Классика</button><button class="choice" data-style="premium">✨ Премиум</button>'+
         '<button class="choice" data-style="cartoon">🧸 Мультфильм</button><button class="choice" data-style="funny">😂 С юмором</button></div>'+
-        '<p class="hint">Картинка создаётся через OpenAI Images или Gemini Image. Личные фотографии не требуются.</p>'+
+        '<p class="hint">Картинка создаётся на сервере через доступный AI-сервис. Личные фотографии не требуются.</p>'+
         '<button class="btn full" id="card-go">🖼️ Создать открытку</button><div id="card-result" class="media-result"></div></div>');
       document.querySelectorAll("[data-style]").forEach(b=>b.addEventListener("click",()=>{selectedStyle=b.dataset.style;document.querySelectorAll("[data-style]").forEach(x=>x.classList.toggle("active",x===b));}));
       document.getElementById("card-go").addEventListener("click",async()=>{
@@ -568,10 +568,11 @@
         '<div class="stat"><strong>'+esc(p.images_today||0)+' / '+esc(p.images_limit||0)+'</strong><small>Открытки сегодня</small></div>'+
         '<div class="stat"><strong>'+esc(p.talk_today||0)+' / '+esc(p.talk_limit||0)+'</strong><small>Разговоры сегодня</small></div>'+
         '<div class="stat"><strong>'+esc(p.referrals||0)+'</strong><small>Приглашено друзей</small></div>'+
-        '</div><div class="panel" style="margin-top:12px"><h3>Подключённые сервисы</h3><p class="hint">'+
-        'OpenAI: '+(appData.providers.openai?"подключён":"не настроен")+'<br>Gemini: '+(appData.providers.gemini?"подключён":"не настроен")+
-        '<br>Генерация изображений: '+(appData.providers.images?"доступна":"не настроена")+'<br>Голос: '+(appData.providers.voice?"доступен":"не настроен")+
-        '<br>Видео: '+(appData.providers.video?"доступно":"не настроено")+'</p></div>');
+        '</div><div class="panel" style="margin-top:12px"><h3>Возможности резиденции</h3><p class="hint">'+
+        'Текстовые ответы: '+(appData.providers.text?"готовы":"временно недоступны")+'<br>'+
+        'Создание открыток: '+(appData.providers.images?"доступно":"временно недоступно")+'<br>'+
+        'Голосовые ответы: '+(appData.providers.voice?"доступны":"временно недоступны")+'<br>'+
+        'Видеопоздравления: '+(appData.providers.video?"доступны":"временно недоступны")+'</p></div>');
     }
 
     async function loadApp(){
