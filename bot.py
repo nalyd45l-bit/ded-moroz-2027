@@ -56,7 +56,7 @@ TTS_MODEL = OPENAI_REALTIME_MODEL if has_openai() else GEMINI_TTS_MODEL
 TTS_VOICE = "marin"
 IMAGE_MODEL = OPENAI_IMAGE_MODEL if has_openai() else GEMINI_IMAGE_MODEL
 IMAGE_FEATURE_ENABLED = (
-    os.getenv("ENABLE_IMAGE_GENERATION", "false").strip().lower() in {"1", "true", "yes", "on"}
+    os.getenv("ENABLE_IMAGE_GENERATION", "true").strip().lower() in {"1", "true", "yes", "on"}
     and has_ai()
 )
 VOICE_DAILY_LIMIT = max(1, int(os.getenv("VOICE_DAILY_LIMIT", "1")))
