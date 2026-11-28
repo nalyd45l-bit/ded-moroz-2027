@@ -768,6 +768,7 @@ def register_enhancements(dp, bot, db, admin_ids, is_admin):
     async def parent_letter(message: Message, state: FSMContext):
         await handle_parent_letter(message, state, message.text or "")
 
+    @dp.message(F.document)
     @dp.message(F.audio)
     @dp.message(F.voice)
     async def parent_voice_message(message: Message, state: FSMContext):
@@ -777,9 +778,20 @@ def register_enhancements(dp, bot, db, admin_ids, is_admin):
         if not has_openai() or not provider_transcribe_audio:
             await message.answer("Голосовая запись недоступна: администратору нужно подключить OPENAI_API_KEY.")
             return
-        media = message.voice or message.audio
+        media = message.voice or message.audio or message.document
         if media is None:
             raise SkipHandler
+        if message.document:
+            extension = Path(message.document.file_name or "").suffix.lower()
+            mime_type = (message.document.mime_type or "").lower()
+            if not mime_type.startswith("audio/") and extension not in {
+                ".flac", ".mp3", ".mp4", ".mpeg", ".mpga",
+                ".m4a", ".ogg", ".wav", ".webm",
+            }:
+                raise SkipHandler
+        if getattr(media, "file_size", None) and media.file_size > 20 * 1024 * 1024:
+            await message.answer("Аудиозапись больше 20 МБ. Отправьте более короткую запись.")
+            return
         status = await message.answer("🎧 Слушаю вашу запись…")
         try:
             telegram_file = await bot.get_file(media.file_id)
@@ -790,12 +802,15 @@ def register_enhancements(dp, bot, db, admin_ids, is_admin):
             if message.voice:
                 filename, content_type = "parent-voice.ogg", "audio/ogg"
             else:
-                filename = getattr(media, "file_name", None) or "parent-audio.mp3"
+                filename = getattr(media, "file_name", None) or Path(telegram_file.file_path).name or "parent-audio.ogg"
                 content_type = getattr(media, "mime_type", None) or "audio/mpeg"
             transcript, model = await provider_transcribe_audio(audio_data, filename, content_type)
             if not transcript.strip():
                 raise RuntimeError("Не удалось распознать речь")
-            await status.delete()
+            try:
+                await status.delete()
+            except Exception:
+                pass
             logging.info("Parent form voice transcribed for user %s using %s", message.from_user.id, model)
             if current_state == ParentContestForm.city.state:
                 await handle_parent_city(message, state, transcript[:70])
