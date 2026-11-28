@@ -128,11 +128,6 @@ DAILY_SURPRISES = [
     "🎁 В волшебном мешке для тебя спрятан сюрприз. Ищи его в обычных мелочах!",
 ]
 
-try:
-    IMAGE_OFFER_CHANCE = min(1.0, max(0.0, float(os.getenv("IMAGE_OFFER_CHANCE", "0.25"))))
-except ValueError:
-    IMAGE_OFFER_CHANCE = 0.25
-
 def load_admin_ids():
     raw = os.getenv("ADMIN_IDS", "") or os.getenv("ADMIN_ID", "") or os.getenv("OWNER_ID", "")
     values = raw.replace(";", ",").replace(" ", ",").split(",")
@@ -786,7 +781,6 @@ def admin_settings_text():
         f"🎁 Бесплатных предсказаний в сутки: <b>{DAILY_FREE_LIMIT}</b>\n"
         f"🎙 Голосовых предсказаний в сутки: <b>{VOICE_DAILY_LIMIT}</b>\n"
         f"🖼 Генерация AI-картинок: <b>{image_status}</b>\n"
-        f"🎲 Вероятность предложения открытки: <b>{int(IMAGE_OFFER_CHANCE * 100)}%</b>\n"
         f"🤖 Основная текстовая модель: <code>{html.escape(MODEL_CANDIDATES[0])}</code>\n"
         f"🎙 Модель голоса: <code>{html.escape(TTS_MODEL)}</code>\n"
         f"🎭 Доступно голосов: <b>{len(VOICE_CATALOG)}</b>\n"
@@ -1117,7 +1111,7 @@ def invite_keyboard(user_id):
     ])
 
 
-def result_keyboard(user_id, result, offer_image=False):
+def result_keyboard(user_id, result):
     rows = [
         [InlineKeyboardButton(text="🎙  ПРОСЛУШАТЬ ПРЕДСКАЗАНИЕ", callback_data="media:voice")],
     ]
@@ -1674,7 +1668,8 @@ async def menu_postcards(callback: CallbackQuery, state: FSMContext):
         "🖼 <b>Давай сделаем открытку с близкими!</b>\n\n"
         "Пришли фотографию одного человека или всей семьи — я помещу их в красивую "
         "новогоднюю сцену и постараюсь сохранить сходство.\n\n"
-        "Если фотографии нет, нажми кнопку ниже — я сам нарисую людей.",
+        "Если фотографии нет, нажми кнопку ниже — я сам нарисую людей.\n"
+        "Используй только фото, на размещение которых у тебя есть согласие.",
         parse_mode="HTML",
         reply_markup=postcard_start_keyboard(),
     )
@@ -2082,11 +2077,6 @@ async def run_prediction(message: Message, state: FSMContext, dream_text: str, u
             dream=dream_text,
             model=model,
         )
-        offer_image = (
-            IMAGE_FEATURE_ENABLED
-            and media_usage_today(user_id, "image") < IMAGE_DAILY_LIMIT
-            and random.random() < IMAGE_OFFER_CHANCE
-        )
         await state.clear()
 
         safe_result = html.escape(result)
@@ -2096,7 +2086,7 @@ async def run_prediction(message: Message, state: FSMContext, dream_text: str, u
             f"🎅 {safe_result}\n\n"
             "━━━━━━━━━━━━━━━━━━\n"
             "❄️ <i>Пусть 2027 год принесёт радость, удачу и чудеса!</i>",
-            reply_markup=result_keyboard(user_id, result, offer_image=offer_image),
+            reply_markup=result_keyboard(user_id, result),
             parse_mode="HTML",
         )
         logging.info("Prediction delivered to user %s using %s", user_id, model)
