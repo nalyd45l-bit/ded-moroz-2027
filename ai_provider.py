@@ -921,7 +921,7 @@ async def diagnose_ai_providers() -> dict:
                     "360p",
                     "9:16",
                 ),
-                timeout=360,
+                timeout=660,
             )
         else:
             gemini_result["video"] = {
