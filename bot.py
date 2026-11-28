@@ -1701,7 +1701,7 @@ async def begin_santa_talk(message: Message, state: FSMContext):
         parse_mode="HTML",
         reply_markup=talk_keyboard(),
     )
-    await send_character_voice(
+    greeting_sent = await send_character_voice(
         message,
         "Хо-хо-хо! Здравствуй! Я Дед Мороз. Я внимательно тебя слушаю. "
         "Можешь сказать мне что-нибудь голосом или написать свой вопрос. "
@@ -1710,6 +1710,11 @@ async def begin_santa_talk(message: Message, state: FSMContext):
         filename="ded-moroz-talk-greeting.mp3",
         show_caption=False,
     )
+    if not greeting_sent:
+        await state.clear()
+        await message.answer(
+            "🌨 Не удалось подключить голос Деда Мороза. Попробуй позже или сообщи администратору."
+        )
 
 
 async def generate_santa_talk_reply(user_id, user_text):
@@ -1759,12 +1764,9 @@ async def process_santa_talk(message: Message, state: FSMContext, user_text: str
         )
         return
     if user_id in active_users:
-        await message.answer("🎅 Я ещё готовлю ответ. Секундочку!")
         return
 
     add_talk_message(user_id, "user", clean_text)
-    if user_id in active_users:
-        return
     active_users.add(user_id)
     try:
         await message.bot.send_chat_action(chat_id=message.chat.id, action="record_voice")
