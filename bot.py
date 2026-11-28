@@ -3,6 +3,7 @@ import os
 import html
 import json
 import hashlib
+import re
 import csv
 import io
 import random
@@ -1341,57 +1342,47 @@ def should_try_next_model(exc):
 
 
 async def generate_santa_letter_reply(first_name, letter_text):
-    # The general mailbox can be used by children, so letters stay local and are
-    # never sent to an external model. Vary the reply and react to broad topics.
-    safe_name = (first_name or "друг")[:50]
+    # The mailbox stays local: letters are never sent to an external text model.
     source = (letter_text or "").lower()
     if any(word in source for word in ("груст", "трудно", "сложно", "одинок", "пережива")):
         topic = random.choice([
-            "Помни: даже самая длинная зимняя ночь заканчивается рассветом, а попросить поддержки у близких — это смело.",
-            "Если день выдался непростым, не требуй от себя невозможного. Иногда маленький шаг — уже большое дело.",
-            "Я попросил Снегурочку прислать тебе побольше спокойных минут, тёплых разговоров и добрых людей рядом.",
-            "Не забывай заботиться о себе и говорить с теми, кому доверяешь. Ты не обязан справляться со всем в одиночку.",
+            "Помни: даже самая длинная зимняя ночь заканчивается рассветом. Если трудно, поговори с теми, кому доверяешь.",
+            "Не требуй от себя невозможного. Иногда маленький шаг — уже большое дело, а попросить поддержки совсем не стыдно.",
+            "Я попросил Снегурочку прислать побольше спокойных минут, тёплых разговоров и добрых людей рядом.",
         ])
     elif any(word in source for word in ("семь", "мам", "пап", "бабуш", "дедуш", "родител")):
         topic = random.choice([
-            "Самые ценные чудеса часто происходят дома: за общим столом, в объятиях и в смешных семейных историях.",
+            "Самые ценные чудеса часто происходят дома: за общим столом, в объятиях и в семейных историях.",
             "Передай близким мой снежный привет. Пусть в вашем доме будет больше времени друг для друга.",
-            "Я записал в книгу: семейное тепло — подарок, который не помещается ни в один мешок.",
-            "Пусть у вас будет побольше общих радостных воспоминаний и поводов собраться вместе.",
+            "Семейное тепло — подарок, который не помещается ни в один мешок.",
         ])
     elif any(word in source for word in ("школ", "учёб", "учеб", "работ", "экзамен")):
         topic = random.choice([
             "Пусть новые знания даются легче, а после важных дел всегда находится время на отдых.",
-            "Мои эльфы напоминают: ошибки — это не провал, а подсказки на пути к следующей попытке.",
+            "Ошибки — это не провал, а подсказки на пути к следующей попытке.",
             "Желаю терпения, хороших людей рядом и маленьких побед, которые складываются в большой успех.",
-            "Даже волшебники учатся новому. Главное — не бояться задавать вопросы и пробовать снова.",
         ])
     elif any(word in source for word in ("мечт", "подар", "хочу", "желан")):
         topic = random.choice([
-            "Я записал твоё желание в волшебную книгу. А пока пусть каждый маленький шаг приближает тебя к мечте.",
+            "Я бережно записал твою новогоднюю мечту в волшебную книгу. Пусть маленькие шаги приближают её.",
             "Мечты любят заботу и терпение. Иногда к ним ведёт дорожка из маленьких ежедневных дел.",
-            "Пусть рядом окажутся люди и возможности, которые помогут твоему желанию стать ближе.",
-            "Не переставай мечтать, но помни: иногда самое приятное чудо приходит совсем не в той упаковке, которую ждёшь.",
+            "Пусть рядом окажутся люди и возможности, которые помогут желанию стать ближе.",
         ])
     else:
         topic = random.choice([
             "Спасибо, что поделился со мной частичкой своей истории. Я бережно положил письмо в волшебную книгу.",
-            "Мой главный эльф прочитал письмо и улыбнулся так широко, что уронил три мандарина и один колпак.",
+            "Мой главный эльф прочитал письмо и уронил от восторга три мандарина и один колпак.",
             "Пусть впереди будет больше добрых встреч, уютных вечеров и поводов посмеяться от души.",
-            "В резиденции сегодня объявлен день добрых слов. Твоё письмо уже добавило в него немного света.",
         ])
     opening = random.choice([
-        f"Хо-хо-хо, {safe_name}! Твоё письмо добралось до моей резиденции.",
-        f"Здравствуй, {safe_name}! Я устроился у камина и внимательно прочитал твоё послание.",
-        f"{safe_name}, привет от Дедушки Мороза! Почтовые эльфы доставили твоё письмо прямо к моей волшебной книге.",
-        f"Как я рад твоему письму, {safe_name}! Даже олени притихли, пока я его читал.",
-        f"Хо-хо! {safe_name}, спасибо, что заглянул ко мне в гости хотя бы на одну страничку письма.",
+        "Хо-хо-хо! Твоё письмо добралось до моей резиденции.",
+        "Здравствуй! Я устроился у камина и внимательно прочитал твоё послание.",
+        "Почтовые эльфы доставили письмо прямо к моей волшебной книге.",
+        "Как я рад твоему письму! Даже олени притихли, пока я его читал.",
     ])
     ending = random.choice([
         "Обнимаю по-новогоднему! Твой Дед Мороз 🎄",
         "Пусть в сердце будет место для маленьких чудес. Твой Дед Мороз ❄️",
-        "А теперь улыбнись — это официальное распоряжение резиденции! 🎅",
-        "До новых писем! И передай привет своему хорошему настроению. ✨",
         "Помни: доброта — волшебство, которое всегда можно создавать самому. ❤️",
     ])
     return f"{opening} {topic} {ending}", "local-safe-mailbox"
@@ -1403,13 +1394,14 @@ async def process_santa_letter(message: Message, state: FSMContext, letter_text:
     if not letter_text:
         await message.answer("💌 Напиши несколько слов — Дед Мороз внимательно читает каждое письмо.")
         return
-    if letter_usage_today(user_id) >= LETTER_DAILY_LIMIT:
+    if has_santa_letter(user_id):
         await state.clear()
         await message.answer(
-            "📮 Почтовые сани сегодня уже отвезли твои письма! "
-            "Завтра почта снова откроется. А пока загляни за сюрпризом дня.",
+            "📮 Ты уже отправил своё единственное письмо Деду Морозу. "
+            "Второе письмо с этого Telegram-аккаунта отправить нельзя. "
+            "Зато можно поговорить со мной голосом или послушать сказку.",
             reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-                [InlineKeyboardButton(text="🎁  СЮРПРИЗ ДНЯ", callback_data="menu:surprise")],
+                [InlineKeyboardButton(text="🎙  ПОГОВОРИТЬ С ДЕДОМ МОРОЗОМ", callback_data="menu:talk")],
                 [InlineKeyboardButton(text="🏠  ГЛАВНОЕ МЕНЮ", callback_data="menu:home")],
             ]),
         )
@@ -1417,34 +1409,55 @@ async def process_santa_letter(message: Message, state: FSMContext, letter_text:
     if user_id in active_users:
         await message.answer("🎅 Я уже читаю твоё предыдущее послание. Дай мне секундочку!")
         return
+    # The unique user_id key makes the one-letter rule survive restarts and races.
+    if not save_santa_letter_once(user_id, letter_text):
+        await state.clear()
+        await message.answer("📮 Твоё единственное письмо уже зарегистрировано. Спасибо!")
+        return
 
     active_users.add(user_id)
     status = await message.answer("📜 <b>Дед Мороз читает твоё письмо…</b>", parse_mode="HTML")
     try:
-        reply, model = await generate_santa_letter_reply(
-            message.from_user.first_name or "друг",
-            letter_text,
-        )
-        record_letter_usage(user_id)
+        reply, model = await generate_santa_letter_reply("", letter_text)
+        update_santa_letter_reply(user_id, reply, "replied")
         await state.clear()
         await status.edit_text(
             "🎅 <b>ОТВЕТ ДЕДА МОРОЗА</b>\n"
             "━━━━━━━━━━━━━━━━━━\n\n"
             + html.escape(reply)
-            + "\n\n<i>Обнимаю по-новогоднему! Твой Дед Мороз 🎄</i>",
+            + "\n\n<i>Это было твоё единственное письмо. Спасибо, что написал мне! 🎄</i>",
             parse_mode="HTML",
             reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-                [InlineKeyboardButton(text="💌  НАПИСАТЬ ЕЩЁ ПИСЬМО", callback_data="menu:letter")],
-                [InlineKeyboardButton(text="🎁  СЮРПРИЗ ДНЯ", callback_data="menu:surprise")],
+                [InlineKeyboardButton(text="🎙  ПОГОВОРИТЬ С ДЕДОМ МОРОЗОМ", callback_data="menu:talk")],
+                [InlineKeyboardButton(text="📖  ПОСЛУШАТЬ СКАЗКУ", callback_data="menu:story")],
                 [InlineKeyboardButton(text="🏠  ГЛАВНОЕ МЕНЮ", callback_data="menu:home")],
             ]),
         )
-        logging.info("Santa letter answered for user %s using %s", user_id, model)
+        if has_openai():
+            try:
+                voice_name = get_user_voice(user_id)
+                mp3 = await generate_voice_mp3(
+                    reply,
+                    VOICE_CATALOG[voice_name]["style"],
+                    voice_name,
+                )
+                await message.answer_voice(
+                    BufferedInputFile(mp3, filename="ded-moroz-letter-reply.mp3"),
+                    caption="🎅 Голосовой ответ Деда Мороза. Голос создан с помощью ИИ.",
+                )
+                record_media_generation(user_id, "voice_letter", TTS_MODEL)
+            except Exception:
+                logging.exception("Could not generate voice reply for Santa letter from %s", user_id)
+        logging.info("One-time Santa letter answered for user %s using %s", user_id, model)
     except Exception as exc:
         logging.exception("Santa letter reply failed for user %s", user_id)
+        update_santa_letter_reply(user_id, "", "received")
         record_generation_error(user_id, exc, "santa-letter")
         await state.clear()
-        await status.edit_text("🌨 Письмо попало в снежную метель. Попробуй отправить его чуть позже.")
+        await status.edit_text(
+            "🌨 Письмо уже бережно сохранено в резиденции. "
+            "Ответ временно задержался из-за метели; повторно отправлять письмо не нужно."
+        )
     finally:
         active_users.discard(user_id)
 
@@ -1760,9 +1773,8 @@ async def open_postcard_flow(message: Message, state: FSMContext, user_id: int):
     if not IMAGE_FEATURE_ENABLED:
         await state.clear()
         await message.answer(
-            "🖼 <b>Мастерская открыток пока закрыта.</b>\n\n"
-            "Для генерации администратору нужно подключить OPENAI_API_KEY и включить "
-            "генерацию командой /imageon. Подписка ChatGPT не заменяет API-ключ.",
+            "🎨 <b>Мастерская открыток сейчас готовится.</b>\n\n"
+            "Попробуй заглянуть немного позже — Дед Мороз уже собирает волшебные кисти.",
             parse_mode="HTML",
             reply_markup=InlineKeyboardMarkup(inline_keyboard=[
                 [InlineKeyboardButton(text="🏠  ГЛАВНОЕ МЕНЮ", callback_data="menu:home")],
@@ -1778,14 +1790,14 @@ async def open_postcard_flow(message: Message, state: FSMContext, user_id: int):
         )
         return
     await state.clear()
-    await state.set_state(PostcardForm.photo)
+    await state.update_data(postcard_photo_file_id="")
+    await state.set_state(PostcardForm.details)
     await message.answer(
-        "🖼 <b>Давай сделаем открытку с близкими!</b>\n\n"
-        "Пришли фотографию одного человека или всей семьи — я создам праздничную сцену. "
-        "Если фотографии нет, нажми кнопку ниже — нарисую сказочных персонажей.\n\n"
-        "Используй только изображения, на использование которых у тебя есть согласие.",
+        "🖼 <b>СОЗДАДИМ НОВОГОДНЮЮ ОТКРЫТКУ</b>\n\n"
+        "Фотографии, имена и анкеты не нужны — я нарисую праздничную сцену сам.\n"
+        "Напиши короткое поздравление или нажми кнопку, чтобы я придумал его за тебя.",
         parse_mode="HTML",
-        reply_markup=postcard_start_keyboard(),
+        reply_markup=postcard_details_keyboard(),
     )
 
 
@@ -1793,24 +1805,7 @@ async def open_postcard_flow(message: Message, state: FSMContext, user_id: int):
 async def menu_postcards(callback: CallbackQuery, state: FSMContext):
     await callback.answer()
     await remove_inline_keyboard(callback)
-    user_id = callback.from_user.id
-    if get_bot_setting(f"postcard_adult_confirmed:{user_id}") != "1":
-        await state.clear()
-        await callback.message.answer(
-            "🔒 <b>Перед созданием открытки</b>\n\n"
-            "Подтверди, что ты совершеннолетний и имеешь согласие взрослых людей на фотографии. "
-            "На этапе запуска не загружай фотографии детей: для детских открыток выбери "
-            "«Без фото — нарисуй сам». Загруженное взрослое фото будет передано AI-провайдеру "
-            "для создания открытки.\n\n"
-            "Если ты ребёнок, попроси взрослого создать открытку вместе с тобой.",
-            parse_mode="HTML",
-            reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-                [InlineKeyboardButton(text="✅  ПОДТВЕРЖДАЮ И ПРОДОЛЖАЮ", callback_data="postcard:adult_confirm")],
-                [InlineKeyboardButton(text="✖  ОТМЕНА", callback_data="postcard:cancel")],
-            ]),
-        )
-        return
-    await open_postcard_flow(callback.message, state, user_id)
+    await open_postcard_flow(callback.message, state, callback.from_user.id)
 
 
 @dp.callback_query(F.data == "postcard:adult_confirm")
@@ -1869,14 +1864,26 @@ async def menu_letter(callback: CallbackQuery, state: FSMContext):
     await callback.answer()
     await remove_inline_keyboard(callback)
     await state.clear()
+    if has_santa_letter(callback.from_user.id):
+        await callback.message.answer(
+            "📮 <b>ТВОЁ ПИСЬМО УЖЕ ОТПРАВЛЕНО</b>\n\n"
+            "Каждый Telegram-аккаунт может отправить Деду Морозу только одно письмо. "
+            "Я уже получил твоё послание — второе отправить нельзя.\n\n"
+            "Но мы можем продолжить разговор голосом, послушать сказку или получить предсказание.",
+            parse_mode="HTML",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+                [InlineKeyboardButton(text="🎙  ПОГОВОРИТЬ С ДЕДОМ МОРОЗОМ", callback_data="menu:talk")],
+                [InlineKeyboardButton(text="📖  СКАЗКА", callback_data="menu:story")],
+                [InlineKeyboardButton(text="🏠  ГЛАВНОЕ МЕНЮ", callback_data="menu:home")],
+            ]),
+        )
+        return
     await state.set_state(Form.letter)
     await callback.message.answer(
-        "💌 <b>ПОЧТА ДЕДА МОРОЗА</b>\n"
-        "━━━━━━━━━━━━━━━━━━\n\n"
-        "Напиши мне письмо: расскажи о своей мечте, задай вопрос или просто поделись новостью. "
-        "Я прочитаю и отвечу по-доброму, с капелькой новогоднего юмора.\n\n"
-        f"Сегодня можно отправить до <b>{LETTER_DAILY_LIMIT}</b> писем. "
-        "Не указывай адрес, телефон или другие личные данные.",
+        "💌 <b>ОДНО ПИСЬМО ДЕДУ МОРОЗУ</b>\n━━━━━━━━━━━━━━━━━━\n\n"
+        "Это единственное письмо с твоего Telegram-аккаунта. Напиши всё, что хотел сказать, "
+        "задай вопрос или поделись мечтой — можно текстом или голосовым сообщением.\n\n"
+        "Имя, возраст, адрес и телефон не нужны. После отправки повторное письмо будет закрыто.",
         parse_mode="HTML",
         reply_markup=InlineKeyboardMarkup(inline_keyboard=[
             [InlineKeyboardButton(text="✖  ОТМЕНИТЬ", callback_data="cancel")],
