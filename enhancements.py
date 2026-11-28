@@ -69,6 +69,15 @@ def _local_iso(value):
     return value.isoformat(timespec="seconds")
 
 
+def _days_word(value):
+    n = abs(int(value))
+    if n % 10 == 1 and n % 100 != 11:
+        return "день"
+    if 2 <= n % 10 <= 4 and not 12 <= n % 100 <= 14:
+        return "дня"
+    return "дней"
+
+
 def _parse_local(value):
     return datetime.fromisoformat(value).replace(tzinfo=TZ)
 
@@ -395,7 +404,7 @@ async def _deliver_daily(bot, db, today):
         name = (user["first_name"] or "друг")[:50]
         text = (
             f"🎅 <b>Доброе новогоднее утро, {html.escape(name)}!</b>\n\n"
-            f"До Нового года осталось <b>{days_left}</b> дней.\n\n"
+            f"До Нового года осталось <b>{days_left} {_days_word(days_left)}</b>.\n\n"
             + html.escape(content)
             + "\n\n<i>Твой Дед Мороз. Голосовое сообщение создано с помощью ИИ.</i>"
         )
@@ -961,7 +970,7 @@ def register_enhancements(dp, bot, db, admin_ids, is_admin):
         days_left = max(0, (date(2027, 1, 1) - _now().date()).days)
         await message.answer(
             f"🎅 <b>ТЕСТ ЕЖЕДНЕВНОГО ПОСЛАНИЯ</b>\n\n"
-            f"До Нового года осталось {days_left} дней.\n\n{content}",
+            f"До Нового года осталось {days_left} {_days_word(days_left)}.\n\n{content}",
             parse_mode="HTML",
         )
 
