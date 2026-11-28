@@ -12,6 +12,7 @@ import io
 import wave
 import urllib.error
 import urllib.request
+import subprocess
 from typing import Optional
 
 OPENAI_API_KEY = (
@@ -569,6 +570,39 @@ async def generate_voice_mp3(
             logging.warning("Backup voice generator failed: %s", str(exc)[:220])
     raise RuntimeError("All configured voice generators failed: " + "; ".join(errors or ["no API key"]))
 
+
+def _normalize_audio_for_openai(
+    audio_data: bytes,
+    filename: str,
+    content_type: str,
+) -> tuple[bytes, str, str]:
+    """Convert Telegram OGG/Opus voice notes to a broadly supported WAV file."""
+    suffix = os.path.splitext(filename or "")[1].lower()
+    if suffix not in {".ogg", ".oga", ".opus"} and content_type not in {"audio/ogg", "audio/opus"}:
+        return audio_data, filename, content_type
+    try:
+        import imageio_ffmpeg
+        ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
+        result = subprocess.run(
+            [
+                ffmpeg, "-hide_banner", "-loglevel", "error",
+                "-i", "pipe:0", "-vn", "-ac", "1", "-ar", "24000",
+                "-c:a", "pcm_s16le", "-f", "wav", "pipe:1",
+            ],
+            input=audio_data,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=35,
+            check=False,
+        )
+    except Exception as exc:
+        raise RuntimeError(f"Could not convert Telegram OGG voice note: {str(exc)[:160]}") from exc
+    if result.returncode != 0 or not result.stdout.startswith(b"RIFF"):
+        detail = result.stderr.decode("utf-8", errors="replace")[-240:]
+        raise RuntimeError("Could not decode Telegram OGG/Opus voice note: " + detail)
+    return result.stdout, "telegram-voice.wav", "audio/wav"
+
+
 async def transcribe_audio(
     audio_data: bytes,
     filename: str = "voice.ogg",
@@ -587,12 +621,29 @@ async def transcribe_audio(
         safe_filename += ".ogg"
     safe_content_type = content_type if content_type and content_type.startswith("audio/") else "audio/ogg"
     errors = []
-
+    openai_audio = audio_data
+    openai_filename = safe_filename
+    openai_content_type = safe_content_type
     if OPENAI_API_KEY:
+        try:
+            openai_audio, openai_filename, openai_content_type = await asyncio.wait_for(
+                asyncio.to_thread(
+                    _normalize_audio_for_openai,
+                    audio_data,
+                    safe_filename,
+                    safe_content_type,
+                ),
+                timeout=40,
+            )
+        except Exception as exc:
+            errors.append(f"Audio conversion: {str(exc)[:140]}")
+            logging.warning("Could not normalize Telegram audio for OpenAI: %s", str(exc)[:180])
+
+    if OPENAI_API_KEY and openai_audio:
         def _openai_transcribe():
             result = _client().audio.transcriptions.create(
                 model=model,
-                file=(safe_filename, audio_data, safe_content_type),
+                file=(openai_filename, openai_audio, openai_content_type),
                 languages=["ru"],
                 prompt="Русская речь. Новогодняя тематика: Дед Мороз, Снегурочка, резиденция.",
             )
