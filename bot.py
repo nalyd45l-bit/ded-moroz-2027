@@ -1641,8 +1641,9 @@ async def ask_postcard_details(message: Message, state: FSMContext):
     await state.set_state(PostcardForm.details)
     await message.answer(
         "💌 <b>Кому и что напишем?</b>\n\n"
-        "Напиши одним сообщением, например: «Маме — с Новым годом! Желаю здоровья, "
-        "счастья и побольше поводов улыбаться!»\n\n"
+        "Напиши одним сообщением, например: «С Новым годом! Желаю здоровья, счастья "
+        "и побольше поводов улыбаться!»\n\n"
+        "Не указывай имена детей, школу, адрес, телефон или другие личные данные. "
         "Я красиво оформлю поздравление на открытке.",
         parse_mode="HTML",
         reply_markup=postcard_details_keyboard(),
@@ -2469,7 +2470,8 @@ async def generate_selected_postcard(callback: CallbackQuery, state: FSMContext)
                 if details else
                 "✨ Дед Мороз придумал тёплое поздравление специально для тебя.\n\n"
             )
-            + "Сохрани её или перешли близким — пусть у них тоже будет праздник!"
+            + "Сохрани её или перешли близким — пусть у них тоже будет праздник! "
+            + "Изображение создано с помощью ИИ."
         )
         await callback.message.answer_photo(
             BufferedInputFile(image_bytes, filename=f"new-year-card-{style_key}.jpg"),
