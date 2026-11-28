@@ -27,6 +27,7 @@ from aiogram.types import (
     InlineKeyboardMarkup,
     InlineKeyboardButton,
     WebAppInfo,
+    MenuButtonWebApp,
     BotCommand,
     BotCommandScopeDefault,
     BotCommandScopeChat,
@@ -3401,6 +3402,21 @@ async def main():
         bot_username = me.username or ""
         logging.info("Starting Ded Moroz bot @%s", bot_username)
         logging.info("Admin IDs configured: %s", len(ADMIN_IDS))
+
+        # Put the Mini App launcher in Telegram's chat input bar (left-side Open button).
+        if WEBAPP_URL:
+            try:
+                await bot.set_chat_menu_button(
+                    menu_button=MenuButtonWebApp(
+                        text="Open",
+                        web_app=WebAppInfo(url=WEBAPP_URL),
+                    )
+                )
+                logging.info("Telegram Mini App menu button configured.")
+            except Exception:
+                logging.exception("Could not configure Telegram Mini App menu button.")
+        else:
+            logging.warning("WEBAPP_URL is empty; Telegram Open button is not configured.")
 
         # Telegram command menu (the list shown beside the message field).
         user_commands = [
