@@ -33,6 +33,12 @@ class PrivacyAndVoiceMailTests(unittest.TestCase):
         self.assertTrue(bot.save_santa_letter_once(20202, "Хочу, чтобы наступил Новый год."))
         self.assertTrue(bot.has_santa_letter(20202))
         self.assertFalse(bot.save_santa_letter_once(20202, "Это второе письмо."))
+        bot.update_santa_letter_reply(20202, "Спасибо за письмо!", status="replied")
+        row = bot.db.execute(
+            "SELECT letter_text,reply_text FROM santa_letters WHERE user_id=?", (20202,)
+        ).fetchone()
+        self.assertEqual(row["letter_text"], "[answered and redacted]")
+        self.assertEqual(row["reply_text"], "")
         bot.db.close()
         bot.init_db()
         self.assertTrue(bot.has_santa_letter(20202))
