@@ -38,6 +38,12 @@ MODEL_CANDIDATES = [
 MODEL_TIMEOUT_SECONDS = 20
 USER_COOLDOWN_SECONDS = 12
 DAILY_FREE_LIMIT = 5
+ADMIN_IDS = {
+    int(value.strip())
+    for value in os.getenv("ADMIN_IDS", "").split(",")
+    if value.strip().isdigit()
+}
+BROADCAST_DELAY_SECONDS = 0.05
 
 DATA_DIR = Path(os.getenv("DATA_DIR", "."))
 DATA_DIR.mkdir(parents=True, exist_ok=True)
@@ -48,6 +54,7 @@ client = None
 bot_username = ""
 active_users = set()
 db = None
+STARTED_AT = time.time()
 
 
 class Form(StatesGroup):
@@ -55,6 +62,11 @@ class Form(StatesGroup):
     name = State()
     year = State()
     dream = State()
+
+
+class AdminForm(StatesGroup):
+    broadcast_text = State()
+    broadcast_confirm = State()
 
 
 # ---------- DATABASE: referrals and daily usage ----------
@@ -78,6 +90,23 @@ def init_db():
             usage_date TEXT NOT NULL,
             predictions INTEGER NOT NULL DEFAULT 0,
             PRIMARY KEY (user_id, usage_date)
+        )
+    """)
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS generation_events (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            model TEXT NOT NULL,
+            created_at INTEGER NOT NULL
+        )
+    """)
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS generation_errors (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER,
+            model TEXT NOT NULL DEFAULT 'unknown',
+            error_text TEXT NOT NULL DEFAULT '',
+            created_at INTEGER NOT NULL
         )
     """)
     db.commit()
@@ -137,7 +166,7 @@ def last_generation_at(user_id):
     return int(row["last_generation"]) if row else 0
 
 
-def record_successful_generation(user_id):
+def record_successful_generation(user_id, model):
     now = int(time.time())
     today = datetime.now(timezone.utc).date().isoformat()
     db.execute(
@@ -151,7 +180,157 @@ def record_successful_generation(user_id):
         "UPDATE users SET last_generation = ? WHERE user_id = ?",
         (now, user_id),
     )
+    db.execute(
+        "INSERT INTO generation_events (user_id, model, created_at) VALUES (?, ?, ?)",
+        (user_id, model, now),
+    )
     db.commit()
+
+
+def record_generation_error(user_id, error_text, model="unknown"):
+    db.execute(
+        "INSERT INTO generation_errors (user_id, model, error_text, created_at) VALUES (?, ?, ?, ?)",
+        (user_id, str(model)[:100], str(error_text)[:500], int(time.time())),
+    )
+    db.commit()
+
+
+def is_admin(user_id):
+    return user_id in ADMIN_IDS
+
+
+def admin_keyboard():
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="📊  ОБЩАЯ СТАТИСТИКА", callback_data="admin:stats")],
+        [InlineKeyboardButton(text="🏆  ТОП ПРИГЛАШЕНИЙ", callback_data="admin:top")],
+        [InlineKeyboardButton(text="🤖  GEMINI И ОШИБКИ", callback_data="admin:models")],
+        [InlineKeyboardButton(text="📣  РАССЫЛКА", callback_data="admin:broadcast")],
+        [InlineKeyboardButton(text="🔄  ОБНОВИТЬ ПАНЕЛЬ", callback_data="admin:home")],
+    ])
+
+
+def admin_back_keyboard():
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="⬅️  В АДМИН-ПАНЕЛЬ", callback_data="admin:home")],
+        [InlineKeyboardButton(text="🏠  ПОЛЬЗОВАТЕЛЬСКОЕ МЕНЮ", callback_data="menu:home")],
+    ])
+
+
+def admin_stats_text():
+    now = int(time.time())
+    today = datetime.now(timezone.utc).date().isoformat()
+    today_start = int(datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0).timestamp())
+    week_start = now - 7 * 24 * 60 * 60
+
+    total_users = db.execute("SELECT COUNT(*) AS n FROM users").fetchone()["n"]
+    new_today = db.execute(
+        "SELECT COUNT(*) AS n FROM users WHERE created_at >= ?", (today_start,)
+    ).fetchone()["n"]
+    new_week = db.execute(
+        "SELECT COUNT(*) AS n FROM users WHERE created_at >= ?", (week_start,)
+    ).fetchone()["n"]
+    active_week = db.execute(
+        "SELECT COUNT(DISTINCT user_id) AS n FROM daily_usage WHERE usage_date >= date(?, '-6 days')",
+        (today,),
+    ).fetchone()["n"]
+    total_predictions = db.execute(
+        "SELECT COALESCE(SUM(predictions), 0) AS n FROM daily_usage"
+    ).fetchone()["n"]
+    predictions_today = db.execute(
+        "SELECT COALESCE(SUM(predictions), 0) AS n FROM daily_usage WHERE usage_date = ?",
+        (today,),
+    ).fetchone()["n"]
+    total_referrals = db.execute(
+        "SELECT COUNT(*) AS n FROM users WHERE referred_by IS NOT NULL"
+    ).fetchone()["n"]
+    errors_total = db.execute(
+        "SELECT COUNT(*) AS n FROM generation_errors"
+    ).fetchone()["n"]
+    latest = db.execute(
+        "SELECT model FROM generation_events ORDER BY created_at DESC LIMIT 1"
+    ).fetchone()
+    latest_model = latest["model"] if latest else "пока не использовалась"
+
+    return (
+        "🎅 <b>АДМИН-ПАНЕЛЬ • ДЕД МОРОЗ 2027</b>\n"
+        "━━━━━━━━━━━━━━━━━━\n\n"
+        f"👥 Всего пользователей: <b>{total_users}</b>\n"
+        f"🆕 Новых сегодня: <b>{new_today}</b>\n"
+        f"📅 Новых за 7 дней: <b>{new_week}</b>\n"
+        f"🟢 Активных за 7 дней: <b>{active_week}</b>\n\n"
+        f"🎁 Всего предсказаний: <b>{total_predictions}</b>\n"
+        f"✨ Предсказаний сегодня: <b>{predictions_today}</b>\n"
+        f"👥 Пришли по приглашениям: <b>{total_referrals}</b>\n"
+        f"⚠️ Ошибок генерации: <b>{errors_total}</b>\n\n"
+        f"🤖 Последняя успешная модель: <code>{html.escape(latest_model)}</code>\n"
+        f"⏱ Uptime процесса: <b>{int((time.time() - STARTED_AT) // 3600)} ч.</b>\n"
+        "━━━━━━━━━━━━━━━━━━\n"
+        "<i>Статистика хранится в SQLite. Для сохранения между деплоями подключи Railway Volume.</i>"
+    )
+
+
+def admin_top_text():
+    rows = db.execute(
+        """SELECT u.user_id, u.first_name, COUNT(inv.user_id) AS invited
+           FROM users u
+           LEFT JOIN users inv ON inv.referred_by = u.user_id
+           GROUP BY u.user_id, u.first_name
+           HAVING invited > 0
+           ORDER BY invited DESC, u.created_at ASC
+           LIMIT 10"""
+    ).fetchall()
+    if not rows:
+        lines = "Пока никто не пригласил друзей. Стань первым! 🎄"
+    else:
+        lines = "\n".join(
+            f"{index}. {html.escape(row['first_name'] or 'Без имени')} — <b>{row['invited']}</b>"
+            for index, row in enumerate(rows, start=1)
+        )
+    return (
+        "🏆 <b>ТОП-10 ПО ПРИГЛАШЕНИЯМ</b>\n"
+        "━━━━━━━━━━━━━━━━━━\n\n" + lines
+    )
+
+
+def admin_models_text():
+    models = db.execute(
+        """SELECT model, COUNT(*) AS total
+           FROM generation_events
+           GROUP BY model
+           ORDER BY total DESC"""
+    ).fetchall()
+    errors = db.execute(
+        """SELECT model, COUNT(*) AS total
+           FROM generation_errors
+           GROUP BY model
+           ORDER BY total DESC"""
+    ).fetchall()
+    recent_errors = db.execute(
+        """SELECT model, error_text, created_at
+           FROM generation_errors
+           ORDER BY created_at DESC LIMIT 5"""
+    ).fetchall()
+
+    model_lines = "\n".join(
+        f"• <code>{html.escape(row['model'])}</code>: <b>{row['total']}</b>"
+        for row in models
+    ) or "Пока успешных генераций нет."
+    error_lines = "\n".join(
+        f"• <code>{html.escape(row['model'])}</code>: <b>{row['total']}</b>"
+        for row in errors
+    ) or "Ошибок пока нет. 🎉"
+    recent_lines = "\n".join(
+        f"• <code>{html.escape(row['model'])}</code>: {html.escape(row['error_text'][:140])}"
+        for row in recent_errors
+    ) or "Нет последних ошибок."
+
+    return (
+        "🤖 <b>GEMINI • СОСТОЯНИЕ</b>\n"
+        "━━━━━━━━━━━━━━━━━━\n\n"
+        "<b>Успешные генерации по моделям:</b>\n" + model_lines
+        + "\n\n<b>Ошибки по моделям:</b>\n" + error_lines
+        + "\n\n<b>Последние ошибки:</b>\n" + recent_lines
+    )
 
 
 # ---------- KEYBOARDS ----------
@@ -481,6 +660,139 @@ async def callback_cancel(callback: CallbackQuery, state: FSMContext):
     await show_menu(callback.message, state)
 
 
+# ---------- ADMIN PANEL ----------
+
+@dp.message(Command("myid"))
+async def my_id(message: Message):
+    await message.answer(
+        f"🆔 Твой Telegram ID: <code>{message.from_user.id}</code>\n"
+        "Добавь этот номер в Railway → Variables → ADMIN_IDS.",
+        parse_mode="HTML",
+    )
+
+
+@dp.message(Command("admin"))
+async def admin_command(message: Message, state: FSMContext):
+    if not is_admin(message.from_user.id):
+        await message.answer("⛔ Эта команда доступна только администраторам.")
+        return
+    await state.clear()
+    await message.answer(
+        admin_stats_text(),
+        reply_markup=admin_keyboard(),
+        parse_mode="HTML",
+    )
+
+
+@dp.callback_query(F.data.startswith("admin:"))
+async def admin_callbacks(callback: CallbackQuery, state: FSMContext):
+    if not is_admin(callback.from_user.id):
+        await callback.answer("⛔ Нет доступа.", show_alert=True)
+        return
+
+    action = callback.data.split(":", 1)[1]
+    await callback.answer()
+
+    if action == "home":
+        await state.clear()
+        text = admin_stats_text()
+        keyboard = admin_keyboard()
+    elif action == "stats":
+        text = admin_stats_text()
+        keyboard = admin_back_keyboard()
+    elif action == "top":
+        text = admin_top_text()
+        keyboard = admin_back_keyboard()
+    elif action == "models":
+        text = admin_models_text()
+        keyboard = admin_back_keyboard()
+    elif action == "broadcast":
+        await state.set_state(AdminForm.broadcast_text)
+        await callback.message.answer(
+            "📣 <b>РАССЫЛКА ПОЛЬЗОВАТЕЛЯМ</b>\n\n"
+            "Отправь одним сообщением текст объявления. Оно будет показано "
+            "всем пользователям, которые запускали бота.\n\n"
+            "Пока ничего не отправлено. Перед рассылкой будет подтверждение.",
+            parse_mode="HTML",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+                [InlineKeyboardButton(text="✖  ОТМЕНИТЬ", callback_data="admin:broadcast_cancel")]
+            ]),
+        )
+        return
+    elif action == "broadcast_cancel":
+        await state.clear()
+        await callback.message.answer("Рассылка отменена.", reply_markup=admin_keyboard())
+        return
+    elif action == "broadcast_send":
+        if await state.get_state() != AdminForm.broadcast_confirm.state:
+            await callback.message.answer("Черновик рассылки не найден.")
+            return
+        data = await state.get_data()
+        broadcast_text = data.get("broadcast_text", "")
+        if not broadcast_text:
+            await state.clear()
+            await callback.message.answer("Текст рассылки пустой.")
+            return
+
+        recipients = db.execute("SELECT user_id FROM users").fetchall()
+        sent = 0
+        failed = 0
+        status = await callback.message.answer(
+            f"📣 Начинаю рассылку для <b>{len(recipients)}</b> пользователей…",
+            parse_mode="HTML",
+        )
+        for row in recipients:
+            try:
+                await callback.bot.send_message(
+                    chat_id=row["user_id"],
+                    text=broadcast_text[:4000],
+                    disable_web_page_preview=True,
+                )
+                sent += 1
+            except Exception as exc:
+                failed += 1
+                logging.warning("Broadcast failed for user %s: %s", row["user_id"], str(exc)[:200])
+            await asyncio.sleep(BROADCAST_DELAY_SECONDS)
+
+        await state.clear()
+        await status.edit_text(
+            "✅ <b>РАССЫЛКА ЗАВЕРШЕНА</b>\n\n"
+            f"📨 Отправлено: <b>{sent}</b>\n"
+            f"⚠️ Не доставлено: <b>{failed}</b>",
+            parse_mode="HTML",
+            reply_markup=admin_keyboard(),
+        )
+        return
+    else:
+        return
+
+    await callback.message.edit_text(text, reply_markup=keyboard, parse_mode="HTML")
+
+
+@dp.message(AdminForm.broadcast_text, F.text)
+async def admin_broadcast_draft(message: Message, state: FSMContext):
+    if not is_admin(message.from_user.id):
+        await state.clear()
+        return
+    text = message.text.strip()
+    if not text:
+        await message.answer("Текст пустой. Отправь текст объявления.")
+        return
+    await state.update_data(broadcast_text=text[:4000])
+    await state.set_state(AdminForm.broadcast_confirm)
+    await message.answer(
+        "👀 <b>ПРЕДПРОСМОТР РАССЫЛКИ</b>\n"
+        "━━━━━━━━━━━━━━━━━━\n\n"
+        + html.escape(text[:4000])
+        + "\n\nОтправить это сообщение всем пользователям?",
+        parse_mode="HTML",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="✅  ДА, ОТПРАВИТЬ ВСЕМ", callback_data="admin:broadcast_send")],
+            [InlineKeyboardButton(text="✖  ОТМЕНИТЬ", callback_data="admin:broadcast_cancel")],
+        ]),
+    )
+
+
 # ---------- QUESTION FLOW ----------
 
 @dp.callback_query(F.data.startswith("mode:"))
@@ -613,7 +925,7 @@ async def run_prediction(message: Message, state: FSMContext, dream_text: str, u
         )
         result, model = await generate_prediction(data, dream_text)
 
-        record_successful_generation(user_id)
+        record_successful_generation(user_id, model)
         await state.clear()
 
         safe_result = html.escape(result)
@@ -628,8 +940,9 @@ async def run_prediction(message: Message, state: FSMContext, dream_text: str, u
         )
         logging.info("Prediction delivered to user %s using %s", user_id, model)
 
-    except Exception:
+    except Exception as exc:
         logging.exception("Prediction generation failed")
+        record_generation_error(user_id, exc)
         await state.set_state(Form.dream)
         await message.answer(
             "🌨 <b>Волшебная книга временно недоступна.</b>\n"
