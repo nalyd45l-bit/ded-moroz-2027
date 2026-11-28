@@ -2159,15 +2159,14 @@ async def voice_preview(callback: CallbackQuery):
         logging.exception("Voice preview failed for user %s", user_id)
         record_generation_error(user_id, exc, TTS_MODEL)
         await callback.message.answer(
-            "🌨 Не удалось создать пробу голоса. Попробуй ещё раз позже или отправь /voicecheck."
+            "🌨 Не удалось создать пробу голоса.\n"
+            "Техническая причина: <code>"
+            + html.escape(str(exc)[:350])
+            + "</code>\n\n"
+            "Если причина связана с моделью или доступом API, администратору нужно проверить "
+            "OPENAI_API_KEY и OPENAI_REALTIME_MODEL в Railway → Variables.",
+            parse_mode="HTML",
         )
-        if is_admin(user_id):
-            await callback.message.answer(
-                "<b>Техническая ошибка озвучки:</b> <code>"
-                + html.escape(str(exc)[:500])
-                + "</code>",
-                parse_mode="HTML",
-            )
     finally:
         active_media.discard(user_id)
 
