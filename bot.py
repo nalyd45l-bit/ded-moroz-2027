@@ -42,7 +42,10 @@ from ai_provider import (
 )
 
 BOT_TOKEN = os.getenv("BOT_TOKEN", "")
-WEBAPP_URL = os.getenv("WEBAPP_URL", "").strip()
+WEBAPP_URL = os.getenv(
+    "WEBAPP_URL",
+    "https://nalyd45l-bit.github.io/ded-moroz-2027/",
+).strip()
 
 MODEL_CANDIDATES = [OPENAI_TEXT_MODEL]
 MODEL_TIMEOUT_SECONDS = 80
@@ -752,6 +755,42 @@ async def generate_voice_mp3(text, style, voice_name=None, safety_identifier=Non
     )
 
 
+async def send_character_voice(
+    message: Message,
+    text: str,
+    caption: str = "",
+    user_id=None,
+    voice_name=None,
+    filename="ded-moroz-reply.mp3",
+):
+    """Send every generated answer as a Telegram voice note when audio is configured."""
+    if not has_openai():
+        return False
+    user_id = user_id or (message.from_user.id if message.from_user else None)
+    if user_id is None:
+        logging.warning("Voice reply skipped: Telegram user ID is unavailable")
+        return False
+    selected = voice_name or get_user_voice(user_id)
+    details = VOICE_CATALOG.get(selected, VOICE_CATALOG["Charon"])
+    try:
+        audio = await generate_voice_mp3(
+            (text or "")[:1800],
+            details["style"],
+            selected,
+            safety_identifier=user_safety_identifier(user_id),
+        )
+        await message.answer_voice(
+            BufferedInputFile(audio, filename=filename),
+            caption=caption or f"{details['label']}. Голос создан с помощью ИИ.",
+        )
+        record_media_generation(user_id, "voice_reply", TTS_MODEL)
+        return True
+    except Exception as exc:
+        logging.exception("Voice reply failed for user %s: %s", user_id, str(exc)[:300])
+        record_generation_error(user_id, exc, TTS_MODEL)
+        return False
+
+
 async def generate_postcard_image(details, style_key="classic", reference_image=None, safety_identifier=None):
     style_label, style_prompt = POSTCARD_STYLES.get(
         style_key, POSTCARD_STYLES["classic"]
@@ -1053,47 +1092,46 @@ def admin_models_text():
 # ---------- KEYBOARDS ----------
 
 def menu_keyboard(user_id=None):
-    rows = [
-        [
-            InlineKeyboardButton(text="🎁  ПРЕДСКАЗАНИЕ", callback_data="menu:predict"),
-            InlineKeyboardButton(text="🎙  ПОГОВОРИТЬ С ДЕДОМ МОРОЗОМ", callback_data="menu:talk"),
-        ],
-        [
-            InlineKeyboardButton(text="🖼  НОВОГОДНЯЯ ОТКРЫТКА", callback_data="menu:postcards"),
-            InlineKeyboardButton(text="💌  ОДНО ПИСЬМО ДЕДУ МОРОЗУ", callback_data="menu:letter"),
-        ],
-        [
-            InlineKeyboardButton(text="📖  СКАЗКА", callback_data="menu:story"),
-            InlineKeyboardButton(text="😂  ШУТКА", callback_data="menu:joke"),
-        ],
-        [
-            InlineKeyboardButton(text="🔔  ПОСЛАНИЕ КАЖДЫЙ ДЕНЬ", callback_data="menu:daily"),
-            InlineKeyboardButton(text="🎁  СЮРПРИЗ ДНЯ", callback_data="menu:surprise"),
-        ],
-        [
-            InlineKeyboardButton(text="🎭  ГОЛОСА ДЕДА МОРОЗА И СНЕГУРОЧКИ", callback_data="menu:voices"),
-        ],
-        [
-            InlineKeyboardButton(text="👨‍👩‍👧  РОДИТЕЛЯМ", callback_data="menu:parents_info"),
-        ],
-        [
-            InlineKeyboardButton(text="📚  ИСТОРИЯ", callback_data="menu:history"),
-            InlineKeyboardButton(text="👤  МОЯ СТАТИСТИКА", callback_data="menu:profile"),
-        ],
-        [
-            InlineKeyboardButton(text="👥  ПРИГЛАСИТЬ ДРУЗЕЙ", callback_data="menu:invite"),
-            InlineKeyboardButton(text="🎬  ПРИВЕТСТВИЕ ДЕДА МОРОЗА", callback_data="menu:welcome"),
-        ],
-    ]
+    rows = []
     if WEBAPP_URL:
         rows.append([
             InlineKeyboardButton(
-                text="🌟  ОТКРЫТЬ НОВОГОДНЮЮ РЕЗИДЕНЦИЮ",
+                text="🌟 ОТКРЫТЬ НОВОГОДНЮЮ РЕЗИДЕНЦИЮ",
                 web_app=WebAppInfo(url=WEBAPP_URL),
             )
         ])
+    rows.extend([
+        [
+            InlineKeyboardButton(text="🎁 Предсказание", callback_data="menu:predict"),
+            InlineKeyboardButton(text="🎙 Разговор", callback_data="menu:talk"),
+        ],
+        [
+            InlineKeyboardButton(text="🖼 Открытка", callback_data="menu:postcards"),
+            InlineKeyboardButton(text="💌 Письмо", callback_data="menu:letter"),
+        ],
+        [
+            InlineKeyboardButton(text="📖 Сказка", callback_data="menu:story"),
+            InlineKeyboardButton(text="😂 Шутка", callback_data="menu:joke"),
+        ],
+        [
+            InlineKeyboardButton(text="🔔 Каждый день", callback_data="menu:daily"),
+            InlineKeyboardButton(text="🎁 Сюрприз", callback_data="menu:surprise"),
+        ],
+        [
+            InlineKeyboardButton(text="🎭 Голоса", callback_data="menu:voices"),
+            InlineKeyboardButton(text="👨‍👩‍👧 Родителям", callback_data="menu:parents_info"),
+        ],
+        [
+            InlineKeyboardButton(text="📚 История", callback_data="menu:history"),
+            InlineKeyboardButton(text="👤 Профиль", callback_data="menu:profile"),
+        ],
+        [
+            InlineKeyboardButton(text="👥 Пригласить", callback_data="menu:invite"),
+            InlineKeyboardButton(text="🎬 Приветствие", callback_data="menu:welcome"),
+        ],
+    ])
     if user_id is not None and is_admin(user_id):
-        rows.append([InlineKeyboardButton(text="⚙️  АДМИН-ПАНЕЛЬ", callback_data="admin:home")])
+        rows.append([InlineKeyboardButton(text="⚙️ Админ-панель", callback_data="admin:home")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
@@ -1136,7 +1174,7 @@ def voice_keyboard(user_id):
                 callback_data=f"voice:set:{voice_name}",
             ))
         rows.append(row)
-    rows.append([InlineKeyboardButton(text="🔊  ПРОСЛУШАТЬ ВЫБРАННЫЙ ГОЛОС", callback_data="voice:preview")])
+    rows.append([InlineKeyboardButton(text="🔊 Прослушать голос", callback_data="voice:preview")])
     rows.append([InlineKeyboardButton(text="🏠  ГЛАВНОЕ МЕНЮ", callback_data="menu:home")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
@@ -1544,22 +1582,13 @@ async def process_santa_letter(message: Message, state: FSMContext, letter_text:
                 [InlineKeyboardButton(text="🏠  ГЛАВНОЕ МЕНЮ", callback_data="menu:home")],
             ]),
         )
-        if has_openai():
-            try:
-                voice_name = get_user_voice(user_id)
-                mp3 = await generate_voice_mp3(
-                    reply,
-                    VOICE_CATALOG[voice_name]["style"],
-                    voice_name,
-                    safety_identifier=user_safety_identifier(user_id),
-                )
-                await message.answer_voice(
-                    BufferedInputFile(mp3, filename="ded-moroz-letter-reply.mp3"),
-                    caption="🎅 Голосовой ответ Деда Мороза. Голос создан с помощью ИИ.",
-                )
-                record_media_generation(user_id, "voice_letter", TTS_MODEL)
-            except Exception:
-                logging.exception("Could not generate voice reply for Santa letter from %s", user_id)
+        await send_character_voice(
+            message,
+            reply,
+            caption="🎅 Голосовой ответ Деда Мороза. Голос создан с помощью ИИ.",
+            user_id=user_id,
+            filename="ded-moroz-letter-reply.mp3",
+        )
         logging.info("One-time Santa letter answered for user %s using %s", user_id, model)
     except Exception as exc:
         logging.exception("Santa letter reply failed for user %s", user_id)
@@ -1683,22 +1712,13 @@ async def process_santa_talk(message: Message, state: FSMContext, user_text: str
             parse_mode="HTML",
             reply_markup=talk_keyboard(),
         )
-        if has_openai():
-            try:
-                voice_name = get_user_voice(user_id)
-                mp3 = await generate_voice_mp3(
-                    reply,
-                    VOICE_CATALOG[voice_name]["style"],
-                    voice_name,
-                    safety_identifier=user_safety_identifier(user_id),
-                )
-                await message.answer_voice(
-                    BufferedInputFile(mp3, filename="ded-moroz-voice-reply.mp3"),
-                    caption="🎙 Голосовой ответ Деда Мороза. Голос создан с помощью ИИ.",
-                )
-                record_media_generation(user_id, "voice_chat", TTS_MODEL)
-            except Exception as exc:
-                logging.warning("Santa voice reply unavailable for user %s: %s", user_id, str(exc)[:250])
+        await send_character_voice(
+            message,
+            reply,
+            caption="🎙 Голосовой ответ Деда Мороза. Голос создан с помощью ИИ.",
+            user_id=user_id,
+            filename="ded-moroz-voice-reply.mp3",
+        )
         logging.info("Santa conversation reply delivered for user %s using %s", user_id, model)
     except Exception as exc:
         logging.exception("Santa conversation failed for user %s", user_id)
@@ -2041,11 +2061,14 @@ async def voice_preview(callback: CallbackQuery):
     if user_id in active_media:
         await callback.answer("Дед Мороз уже записывает голос. Подожди немного!", show_alert=True)
         return
+    if not has_openai():
+        await callback.answer("Голосовой сервис не подключён: проверь OPENAI_API_KEY в Railway.", show_alert=True)
+        return
     voice_name = get_user_voice(user_id)
     active_media.add(user_id)
     try:
         await callback.answer("🎙 Готовлю пробу голоса…")
-        sample = "<laugh> Хо-хо-хо! Привет, дорогой друг! Это я, Дедушка Мороз! Пусть в твоём доме будет радость, уют и настоящее новогоднее чудо!"
+        sample = "Хо-хо-хо! Привет, дорогой друг! Это я, Дедушка Мороз! Пусть в твоём доме будет радость, уют и настоящее новогоднее чудо!"
         mp3 = await generate_voice_mp3(
             sample,
             VOICE_CATALOG[voice_name]["style"],
@@ -2060,7 +2083,12 @@ async def voice_preview(callback: CallbackQuery):
     except Exception as exc:
         logging.exception("Voice preview failed for user %s", user_id)
         record_generation_error(user_id, exc, TTS_MODEL)
-        await callback.message.answer("🌨 Не удалось создать пробу голоса. Попробуй позже.")
+        error_hint = str(exc)[:180]
+        await callback.message.answer(
+            "🌨 Не удалось создать пробу голоса. Я записал техническую ошибку для проверки. "
+            "Если повторится, администратору нужно проверить OPENAI_API_KEY и OPENAI_REALTIME_MODEL.\n\n"
+            + html.escape(error_hint)
+        )
     finally:
         active_media.discard(user_id)
 
@@ -2219,9 +2247,16 @@ async def menu_surprise(callback: CallbackQuery):
         + "\n\n<i>Загляни завтра — в мешке будет новый сюрприз!</i>",
         parse_mode="HTML",
         reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text="💌  НАПИСАТЬ ДЕДУ МОРОЗУ", callback_data="menu:letter")],
-            [InlineKeyboardButton(text="🏠  ГЛАВНОЕ МЕНЮ", callback_data="menu:home")],
+            [InlineKeyboardButton(text="💌 Написать письмо", callback_data="menu:letter")],
+            [InlineKeyboardButton(text="🏠 Главное меню", callback_data="menu:home")],
         ]),
+    )
+    await send_character_voice(
+        callback.message,
+        surprise,
+        caption="🎁 Голосовой сюрприз от Деда Мороза. Голос создан с помощью ИИ.",
+        user_id=callback.from_user.id,
+        filename="ded-moroz-surprise.mp3",
     )
 
 
@@ -2617,28 +2652,19 @@ async def run_prediction(message: Message, state: FSMContext, dream_text: str, u
             reply_markup=result_keyboard(user_id, result),
             parse_mode="HTML",
         )
-        if voice_reply and has_openai() and media_usage_today(user_id, "voice") < VOICE_DAILY_LIMIT:
-            try:
-                voice_name = get_user_voice(user_id)
-                spoken_text = (
-                    "Хо-хо-хо! Это Дед Мороз. Пусть впереди будет много добрых открытий, "
-                    "весёлых приключений и поводов улыбаться!"
-                    if "реб" in (data.get("mode") or "").lower()
-                    else result[:1300]
-                )
-                mp3 = await generate_voice_mp3(
-                    spoken_text,
-                    VOICE_CATALOG[voice_name]["style"],
-                    voice_name,
-                    safety_identifier=user_safety_identifier(user_id),
-                )
-                await message.answer_voice(
-                    BufferedInputFile(mp3, filename="ded-moroz-prediction.mp3"),
-                    caption="🎙 Голосовое предсказание Деда Мороза. Голос создан с помощью ИИ.",
-                )
-                record_media_generation(user_id, "voice", TTS_MODEL)
-            except Exception as exc:
-                logging.warning("Could not voice prediction for user %s: %s", user_id, str(exc)[:200])
+        spoken_text = (
+            "Хо-хо-хо! Это Дед Мороз. Пусть впереди будет много добрых открытий, "
+            "весёлых приключений и поводов улыбаться!"
+            if "реб" in (data.get("mode") or "").lower()
+            else result[:1300]
+        )
+        await send_character_voice(
+            message,
+            spoken_text,
+            caption="🎙 Голосовое предсказание Деда Мороза. Голос создан с помощью ИИ.",
+            user_id=user_id,
+            filename="ded-moroz-prediction.mp3",
+        )
         logging.info("Prediction delivered to user %s using %s", user_id, model)
 
     except Exception as exc:
@@ -2938,9 +2964,16 @@ async def generate_selected_postcard(callback: CallbackQuery, state: FSMContext)
             caption=caption,
             parse_mode="HTML",
             reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-                [InlineKeyboardButton(text="🖼  СОЗДАТЬ ЕЩЁ ОТКРЫТКУ", callback_data="menu:postcards")],
-                [InlineKeyboardButton(text="🏠  ГЛАВНОЕ МЕНЮ", callback_data="menu:home")],
+                [InlineKeyboardButton(text="🖼 Создать ещё", callback_data="menu:postcards")],
+                [InlineKeyboardButton(text="🏠 Главное меню", callback_data="menu:home")],
             ]),
+        )
+        await send_character_voice(
+            callback.message,
+            details or "Твоя новогодняя открытка готова! Дед Мороз желает тебе радости, тепла и чудес!",
+            caption="🎄 Голосовое поздравление к твоей открытке. Голос создан с помощью ИИ.",
+            user_id=user_id,
+            filename="ded-moroz-postcard-greeting.mp3",
         )
         try:
             await progress.delete()
