@@ -759,6 +759,7 @@ async def send_character_voice(
     user_id=None,
     voice_name=None,
     filename="ded-moroz-reply.mp3",
+    show_caption=True,
 ):
     """Send every generated answer as a Telegram voice note when audio is configured."""
     if not has_openai():
@@ -780,10 +781,14 @@ async def send_character_voice(
             selected,
             safety_identifier=user_safety_identifier(user_id),
         )
-        await message.answer_voice(
-            BufferedInputFile(audio, filename=filename),
-            caption=caption or f"{details['label']}. Голос создан с помощью ИИ.",
-        )
+        voice_file = BufferedInputFile(audio, filename=filename)
+        if show_caption:
+            await message.answer_voice(
+                voice_file,
+                caption=caption or f"{details['label']}. Голос создан с помощью ИИ.",
+            )
+        else:
+            await message.answer_voice(voice_file)
         record_media_generation(user_id, "voice_reply", TTS_MODEL)
         return True
     except Exception as exc:
@@ -1676,19 +1681,34 @@ def local_santa_talk_reply(user_text):
 
 async def begin_santa_talk(message: Message, state: FSMContext):
     await state.clear()
+    if not has_openai():
+        await message.answer(
+            "🎙 <b>ГОЛОСОВОЙ РАЗГОВОР ПОКА НЕДОСТУПЕН</b>\n\n"
+            "В этом разделе Дед Мороз отвечает только голосом. "
+            "Голосовой сервис ещё не подключён. Попросите администратора проверить "
+            "<code>OPENAI_API_KEY</code> в Railway → Variables.",
+            parse_mode="HTML",
+            reply_markup=talk_keyboard(),
+        )
+        return
     await state.set_state(TalkForm.active)
-    voice_note = (
-        "Голосовой разбор и голосовые ответы готовы."
-        if has_openai()
-        else "Сейчас могу отвечать текстом; голосовые функции появятся после настройки голосового сервиса."
-    )
     await message.answer(
         "🎙 <b>РАЗГОВОР С ДЕДОМ МОРОЗОМ</b>\n\n"
-        "Напиши сообщение или отправь голосовое. Я пойму речь, отвечу по смыслу, "
-        "расскажу сказку, пошучу или поддержу разговор. Имя и анкета не нужны.\n\n"
-        + voice_note,
+        "Можешь отправить голосовое сообщение или написать вопрос. "
+        "<b>Дед Мороз будет отвечать только голосовыми сообщениями — без текстовых ответов.</b>\n\n"
+        "Говори о чём угодно: попроси сказку, задай вопрос или просто поболтай. "
+        "Имя и анкета не нужны.",
         parse_mode="HTML",
         reply_markup=talk_keyboard(),
+    )
+    await send_character_voice(
+        message,
+        "Хо-хо-хо! Здравствуй! Я Дед Мороз. Я внимательно тебя слушаю. "
+        "Можешь сказать мне что-нибудь голосом или написать свой вопрос. "
+        "А я буду отвечать тебе только голосом. Ну что, о чём поговорим?",
+        user_id=message.from_user.id,
+        filename="ded-moroz-talk-greeting.mp3",
+        show_caption=False,
     )
 
 
@@ -1722,9 +1742,15 @@ async def generate_santa_talk_reply(user_id, user_text):
 
 async def process_santa_talk(message: Message, state: FSMContext, user_text: str, from_voice=False):
     user_id = message.from_user.id
+    if not has_openai():
+        await message.answer(
+            "🌨 Голосовой сервис временно недоступен. Дед Мороз сможет продолжить разговор, "
+            "когда администратор восстановит голосовую связь."
+        )
+        return
     clean_text = redact_sensitive_text(user_text)
     if not clean_text:
-        await message.answer("🎅 Не расслышал сообщение. Попробуй сказать ещё раз или напиши текстом.")
+        await message.answer("🎅 Не расслышал сообщение. Попробуй отправить голосовое ещё раз.")
         return
     if talk_count_today(user_id) >= TALK_DAILY_LIMIT:
         await message.answer(
@@ -1736,35 +1762,30 @@ async def process_santa_talk(message: Message, state: FSMContext, user_text: str
         await message.answer("🎅 Я ещё готовлю ответ. Секундочку!")
         return
 
-    if from_voice:
-        await message.answer("🎧 <b>Я услышал:</b> " + html.escape(clean_text), parse_mode="HTML")
     add_talk_message(user_id, "user", clean_text)
+    if user_id in active_users:
+        return
     active_users.add(user_id)
-    status = await message.answer("🎅 <b>Дед Мороз думает над ответом…</b>", parse_mode="HTML")
     try:
+        await message.bot.send_chat_action(chat_id=message.chat.id, action="record_voice")
         reply, model = await generate_santa_talk_reply(user_id, clean_text)
-        add_talk_message(user_id, "assistant", reply)
-        await state.set_state(TalkForm.active)
-        await status.edit_text(
-            "🎅 <b>ДЕД МОРОЗ ОТВЕЧАЕТ</b>\n━━━━━━━━━━━━━━━━━━\n\n"
-            + html.escape(reply),
-            parse_mode="HTML",
-            reply_markup=talk_keyboard(),
-        )
-        await send_character_voice(
+        sent = await send_character_voice(
             message,
             reply,
-            caption="🎙 Голосовой ответ Деда Мороза. Голос создан с помощью ИИ.",
             user_id=user_id,
             filename="ded-moroz-voice-reply.mp3",
+            show_caption=False,
         )
-        logging.info("Santa conversation reply delivered for user %s using %s", user_id, model)
+        if not sent:
+            raise RuntimeError("Не удалось создать голосовой ответ Деда Мороза")
+        add_talk_message(user_id, "assistant", reply)
+        await state.set_state(TalkForm.active)
+        logging.info("Santa voice-only conversation reply delivered for user %s using %s", user_id, model)
     except Exception as exc:
         logging.exception("Santa conversation failed for user %s", user_id)
         record_generation_error(user_id, exc, "santa-chat")
-        await status.edit_text(
-            "🌨 Волшебная связь прервалась. Попробуй отправить сообщение ещё раз.",
-            reply_markup=talk_keyboard(),
+        await message.answer(
+            "🌨 Не получилось подготовить голосовой ответ. Попробуй ещё раз немного позже."
         )
     finally:
         active_users.discard(user_id)
@@ -1999,7 +2020,7 @@ async def talk_reset(callback: CallbackQuery, state: FSMContext):
     clear_talk_history(callback.from_user.id)
     await state.set_state(TalkForm.active)
     await callback.message.answer(
-        "🧹 Всё чисто! Давай начнём новую беседу. Можешь говорить или писать.",
+        "🧹 Всё чисто! Давай начнём заново. Можешь говорить или писать — Дед Мороз ответит голосом.",
         reply_markup=talk_keyboard(),
     )
 
