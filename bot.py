@@ -2158,12 +2158,16 @@ async def voice_preview(callback: CallbackQuery):
     except Exception as exc:
         logging.exception("Voice preview failed for user %s", user_id)
         record_generation_error(user_id, exc, TTS_MODEL)
-        error_hint = str(exc)[:180]
         await callback.message.answer(
-            "🌨 Не удалось создать пробу голоса. Я записал техническую ошибку для проверки. "
-            "Если повторится, администратору нужно проверить OPENAI_API_KEY и OPENAI_REALTIME_MODEL.\n\n"
-            + html.escape(error_hint)
+            "🌨 Не удалось создать пробу голоса. Попробуй ещё раз позже или отправь /voicecheck."
         )
+        if is_admin(user_id):
+            await callback.message.answer(
+                "<b>Техническая ошибка озвучки:</b> <code>"
+                + html.escape(str(exc)[:500])
+                + "</code>",
+                parse_mode="HTML",
+            )
     finally:
         active_media.discard(user_id)
 
