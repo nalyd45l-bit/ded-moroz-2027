@@ -64,7 +64,14 @@
     const now = new Date();
     const target = new Date('2027-01-01T00:00:00+01:00');
     const days = Math.max(0, Math.ceil((target.getTime() - now.getTime()) / 86400000));
-    document.getElementById('days').textContent = days;
+    const plural = n => {
+      const x = Math.abs(n) % 100, y = x % 10;
+      if (x > 10 && x < 20) return 'дней';
+      if (y > 1 && y < 5) return 'дня';
+      if (y === 1) return 'день';
+      return 'дней';
+    };
+    document.getElementById('days').textContent = days + ' ' + plural(days);
     const snow = document.getElementById('snow');
     for(let i=0;i<34;i++){
       const flake=document.createElement('i');
