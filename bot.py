@@ -2707,12 +2707,12 @@ async def get_dream(message: Message, state: FSMContext):
 
 
 async def transcribe_voice_message(message: Message):
-    media = message.voice or message.audio
+    media = message.voice or message.audio or message.document
     if media is None:
         raise RuntimeError("Telegram message does not contain voice or audio")
     file_size = getattr(media, "file_size", None)
     if file_size and file_size > 20 * 1024 * 1024:
-        raise RuntimeError("Аудиофайл больше 20 МБ. Отправь более короткое голосовое сообщение.")
+        raise RuntimeError("Аудиофайл больше 20 МБ. Отправь более короткую запись.")
 
     telegram_file = await message.bot.get_file(media.file_id)
     downloaded = await message.bot.download_file(telegram_file.file_path)
@@ -2724,12 +2724,25 @@ async def transcribe_voice_message(message: Message):
         filename = "telegram-voice.ogg"
         content_type = "audio/ogg"
     else:
-        filename = getattr(media, "file_name", None) or Path(telegram_file.file_path).name
-        content_type = getattr(media, "mime_type", None) or mimetypes.guess_type(filename)[0] or "audio/mpeg"
+        filename = (
+            getattr(media, "file_name", None)
+            or Path(telegram_file.file_path).name
+            or "telegram-audio.ogg"
+        )
+        content_type = (
+            getattr(media, "mime_type", None)
+            or mimetypes.guess_type(filename)[0]
+            or "audio/mpeg"
+        )
+        extension = Path(filename).suffix.lower()
+        allowed_extensions = {
+            ".flac", ".mp3", ".mp4", ".mpeg", ".mpga",
+            ".m4a", ".ogg", ".wav", ".webm",
+        }
+        if not content_type.startswith("audio/") and extension not in allowed_extensions:
+            raise RuntimeError("Пришли аудиофайл MP3, M4A, WAV, FLAC, OGG или WEBM.")
         if not content_type.startswith("audio/"):
             content_type = mimetypes.guess_type(filename)[0] or "audio/mpeg"
-        extension = Path(filename).suffix.lower()
-        allowed_extensions = {".flac", ".mp3", ".mp4", ".mpeg", ".mpga", ".m4a", ".ogg", ".wav", ".webm"}
         if extension not in allowed_extensions:
             extension_by_mime = {
                 "audio/ogg": ".ogg",
@@ -2746,44 +2759,57 @@ async def transcribe_voice_message(message: Message):
     return await provider_transcribe_audio(audio_data, filename, content_type)
 
 
+@dp.message(F.document)
 @dp.message(F.audio)
 @dp.message(F.voice)
 async def voice_question_answer(message: Message, state: FSMContext):
     current_state = await state.get_state()
 
+    if message.document:
+        extension = Path(message.document.file_name or "").suffix.lower()
+        mime_type = (message.document.mime_type or "").lower()
+        if not mime_type.startswith("audio/") and extension not in {
+            ".flac", ".mp3", ".mp4", ".mpeg", ".mpga",
+            ".m4a", ".ogg", ".wav", ".webm",
+        }:
+            raise SkipHandler
+
     if current_state and current_state.startswith("ParentContestForm:"):
         await message.answer(
-            "Для заявки в родительский розыгрыш пока отправь город и письмо текстом. "
-            "Обычный разговор с Дедом Морозом можно вести голосом.",
+            "Для отдельной заявки родителей пока используй текстовый ввод. "
+            "В остальных разделах можно говорить голосом.",
         )
         return
 
-    if current_state == PostcardForm.photo.state:
-        await message.answer("Открытки сейчас создаются без фотографий. Напиши поздравление текстом или нажми «Придумай сам».")
-        return
-    if current_state == PostcardForm.details.state:
-        try:
-            status = await message.answer("🎧 Слушаю поздравление…")
-            transcript, _ = await transcribe_voice_message(message)
-            await status.delete()
-            await state.update_data(postcard_details=transcript[:300])
-            await ask_postcard_style(message, state)
-        except Exception:
-            logging.exception("Could not transcribe postcard voice text")
-            await message.answer("Не получилось разобрать голосовое. Напиши поздравление текстом.")
-        return
-    if current_state == PostcardForm.style.state:
-        await message.answer("Стиль открытки выбирается кнопками выше.")
+    if current_state and current_state.startswith("AdminForm:"):
+        await message.answer("В админ-панели отправляй команды и тексты обычным сообщением.")
         return
 
-    if current_state not in {Form.letter.state, Form.dream.state, TalkForm.active.state, None}:
-        await message.answer("Сначала заверши текущий шаг или открой главное меню командой /menu.")
+    if current_state in {Form.mode.state, PostcardForm.style.state}:
+        await message.answer("🎄 На этом шаге выбери один из вариантов кнопками. На следующем шаге можно говорить голосом.")
         return
 
-    status = await message.answer("🎧 <b>Дед Мороз и Снегурочка слушают твоё голосовое…</b>", parse_mode="HTML")
+    if not has_openai():
+        await message.answer(
+            "🎙 Голосовой сервис пока не подключён. Администратору нужно добавить действующий "
+            "OPENAI_API_KEY в Railway → Variables. После этого распознавание и голосовые ответы заработают."
+        )
+        return
+
+    status = await message.answer(
+        "🎧 <b>Дед Мороз и Снегурочка слушают твою запись…</b>",
+        parse_mode="HTML",
+    )
     try:
         transcript, used_model = await transcribe_voice_message(message)
-        logging.info("Voice input transcribed for user %s using %s", message.from_user.id, used_model)
+        transcript = (transcript or "").strip()
+        if not transcript:
+            raise RuntimeError("Речь не распознана — в записи не найден текст")
+        logging.info(
+            "Telegram audio transcribed for user %s using %s",
+            message.from_user.id,
+            used_model,
+        )
         try:
             await status.delete()
         except Exception:
@@ -2791,14 +2817,22 @@ async def voice_question_answer(message: Message, state: FSMContext):
 
         if current_state == Form.letter.state:
             await process_santa_letter(message, state, transcript[:1600])
-        elif current_state == Form.dream.state:
+        elif current_state in {Form.dream.state, Form.name.state, Form.year.state}:
             await message.answer(
                 "🎧 <b>Я услышал:</b> " + html.escape(transcript[:400]),
                 parse_mode="HTML",
             )
+            if current_state in {Form.name.state, Form.year.state}:
+                await state.update_data(name="", year="")
             await run_prediction(
                 message, state, transcript[:400], message.from_user.id, voice_reply=True
             )
+        elif current_state in {PostcardForm.photo.state, PostcardForm.details.state}:
+            await state.update_data(
+                postcard_photo_file_id="",
+                postcard_details=transcript[:300],
+            )
+            await ask_postcard_style(message, state)
         else:
             if current_state is None:
                 await state.set_state(TalkForm.active)
@@ -2806,13 +2840,17 @@ async def voice_question_answer(message: Message, state: FSMContext):
     except Exception as exc:
         logging.exception("Voice input failed for user %s", message.from_user.id)
         record_generation_error(message.from_user.id, exc, "voice-transcription")
+        user_message = str(exc)
+        if "OPENAI_API_KEY" in user_message:
+            user_message = "В Railway не настроен действующий OPENAI_API_KEY."
+        elif "25 MB" in user_message or "20 МБ" in user_message:
+            user_message = "Запись слишком большая. Отправь более короткое голосовое сообщение."
+        else:
+            user_message = "Не получилось распознать речь. Проверь, что в записи хорошо слышен голос, и попробуй ещё раз."
         try:
-            await status.edit_text(
-                "🌨 Не получилось разобрать голосовое сообщение. "
-                "Попробуй ещё раз или напиши сообщение текстом."
-            )
+            await status.edit_text("🌨 " + html.escape(user_message))
         except Exception:
-            await message.answer("🌨 Не получилось разобрать голосовое сообщение. Попробуй написать текстом.")
+            await message.answer("🌨 " + html.escape(user_message))
 
 
 @dp.message(TalkForm.active, F.text)
