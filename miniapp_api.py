@@ -414,6 +414,56 @@ async def fun(request: web.Request) -> web.Response:
                               "audio": audio, "voice_error": voice_error})
 
 
+async def invite(request: web.Request) -> web.Response:
+    data = await _payload(request)
+    try:
+        user = await _user(request, data)
+    except ValueError as exc:
+        return _json_error(str(exc), 401)
+    return web.json_response({
+        "ok": True,
+        "link": santa.share_link(user["id"]),
+        "referrals": santa.referral_count(user["id"]),
+        "text": "Попробуй новогоднее предсказание от Деда Мороза на 2027 год! 🎅✨",
+    })
+
+
+async def welcome_video(request: web.Request) -> web.Response:
+    data = await _payload(request)
+    try:
+        user = await _user(request, data)
+    except ValueError as exc:
+        return _json_error(str(exc), 401)
+    file_id = santa.get_bot_setting("welcome_video_file_id", "")
+    if not file_id:
+        return _json_error("Приветственное видео ещё не загрузил администратор.", 404)
+    telegram_bot = request.app["telegram_bot"]
+    try:
+        telegram_file = await telegram_bot.get_file(file_id)
+        downloaded = await telegram_bot.download_file(telegram_file.file_path)
+        video_data = downloaded.read()
+        if not video_data or len(video_data) > 20 * 1024 * 1024:
+            return _json_error("Видео пустое или превышает 20 МБ.", 413)
+        return web.json_response({
+            "ok": True,
+            "video": base64.b64encode(video_data).decode("ascii"),
+            "mimeType": "video/mp4",
+        })
+    except Exception as exc:
+        logging.exception("Mini App welcome video download failed for %s", user["id"])
+        return _json_error("Не удалось загрузить приветственное видео. Попробуй позже.", 502)
+
+
+async def chat_reset(request: web.Request) -> web.Response:
+    data = await _payload(request)
+    try:
+        user = await _user(request, data)
+    except ValueError as exc:
+        return _json_error(str(exc), 401)
+    santa.clear_talk_history(user["id"])
+    return web.json_response({"ok": True, "history": []})
+
+
 async def surprise(request: web.Request) -> web.Response:
     data = await _payload(request)
     try:
@@ -469,6 +519,8 @@ async def voice(request: web.Request) -> web.Response:
     santa.set_user_voice(user_id, voice_name)
     if not data.get("preview"):
         return web.json_response({"ok": True, "voice": voice_name})
+    if santa.voice_preview_usage_today(user_id) >= santa.VOICE_PREVIEW_DAILY_LIMIT:
+        return _json_error("На сегодня лимит пробных прослушиваний закончился. Завтра можно снова!", 429)
     if not ai_provider.has_ai():
         return _json_error("Для пробы голоса нужен подключённый OpenAI или Gemini API.", 503)
     details = santa.VOICE_CATALOG[voice_name]
@@ -679,6 +731,9 @@ async def start_server(telegram_bot):
     app.router.add_post("/api/postcard", postcard)
     app.router.add_post("/api/fun", fun)
     app.router.add_post("/api/surprise", surprise)
+    app.router.add_post("/api/invite", invite)
+    app.router.add_post("/api/welcome-video", welcome_video)
+    app.router.add_post("/api/chat-reset", chat_reset)
     app.router.add_post("/api/letter", letter)
     app.router.add_post("/api/voice", voice)
     app.router.add_post("/api/daily", daily)
