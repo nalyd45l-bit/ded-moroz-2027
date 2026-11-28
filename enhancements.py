@@ -594,6 +594,8 @@ def register_enhancements(dp, bot, db, admin_ids, is_admin):
             "letter": ("💌 Написать письмо", "menu:letter"),
             "surprise": ("🎁 Сюрприз дня", "menu:surprise"),
             "voices": ("🎭 Выбрать голос", "menu:voices"),
+            "history": ("📚 История", "menu:history"),
+            "profile": ("👤 Профиль", "menu:profile"),
         }
         if action not in routes:
             await message.answer("Не понял выбор. Открой резиденцию ещё раз через /start.")
@@ -742,6 +744,18 @@ def register_enhancements(dp, bot, db, admin_ids, is_admin):
                 [InlineKeyboardButton(text="🎄  В РЕЗИДЕНЦИЮ", callback_data="menu:home")]
             ]),
         )
+        try:
+            from bot import send_character_voice
+            await send_character_voice(
+                message,
+                "Хо-хо-хо! Ваше письмо получено. Я бережно записал вашу мечту в волшебную книгу. "
+                "Спасибо за доверие и новогоднее настроение!",
+                caption="🎅 Голосовое подтверждение от Деда Мороза. Голос создан с помощью ИИ.",
+                user_id=message.from_user.id,
+                filename="ded-moroz-parent-mail-confirmation.mp3",
+            )
+        except Exception as exc:
+            logging.warning("Could not voice parent-mail confirmation: %s", str(exc)[:180])
 
     @dp.callback_query(F.data == "menu:daily")
     async def daily_menu(callback: CallbackQuery):
@@ -763,6 +777,18 @@ def register_enhancements(dp, bot, db, admin_ids, is_admin):
             parse_mode="HTML",
             reply_markup=_daily_keyboard(db, callback.from_user.id),
         )
+        try:
+            from bot import send_character_voice
+            await send_character_voice(
+                callback.message,
+                "Каждое утро в десять часов по времени Германии я могу присылать тебе новое послание, "
+                "шутку и маленькую сказку. Голосовые послания можно включить отдельно.",
+                caption="🔔 Объяснение ежедневной почты от Деда Мороза. Голос создан с помощью ИИ.",
+                user_id=callback.from_user.id,
+                filename="ded-moroz-daily-info.mp3",
+            )
+        except Exception as exc:
+            logging.warning("Could not voice daily menu for %s: %s", callback.from_user.id, str(exc)[:180])
 
     @dp.callback_query(F.data == "daily:on")
     async def daily_on(callback: CallbackQuery):
