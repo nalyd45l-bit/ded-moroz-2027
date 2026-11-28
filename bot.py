@@ -704,7 +704,7 @@ def get_last_prediction(user_id):
 
 async def generate_voice_mp3(text, style, voice_name=None):
     voice_map = {
-        "Charon": "onyx",
+        "Charon": "cedar",
         "Algenib": "echo",
         "Gacrux": "sage",
         "Fenrir": "ash",
@@ -2822,8 +2822,8 @@ async def admin_set_welcome_video(message: Message):
         set_bot_setting(f"pending_welcome_video:{message.from_user.id}", "")
         await message.answer(
             "🎬 <b>Видео-приветствие сохранено!</b>\n\n"
-            "Теперь новые пользователи увидят его при первом запуске. "
-            "Кнопка «Посмотреть Деда Мороза» доступна в главном меню.",
+            "Теперь ролик будет автоматически отправляться при каждом нажатии /start. "
+            "На видео также появится главное меню.",
             parse_mode="HTML",
         )
         return
@@ -2858,8 +2858,8 @@ async def set_welcome_video_command(message: Message):
     set_bot_setting(key, "")
     await message.answer(
         "🎬 <b>Видео-приветствие сохранено!</b>\n\n"
-        "Новые пользователи увидят его при первом запуске. "
-        "В главном меню появилась кнопка просмотра.",
+        "Теперь ролик будет автоматически отправляться при каждом нажатии /start. "
+        "На видео также появится главное меню.",
         parse_mode="HTML",
     )
 
