@@ -701,8 +701,9 @@ async def generate_postcard_image(details, style_key="classic", reference_image=
         + "»."
         if details
         else
-        "Create one short, heartfelt New Year greeting in Russian, addressed to the "
-        "recipient described by the user. Use elegant readable Cyrillic typography "
+        "Create one short, heartfelt New Year greeting in Russian. If a reference "
+        "photo is attached, address the people in that photo; otherwise address the "
+        "person or family described by the user. Use elegant readable Cyrillic typography "
         "and keep the text brief."
     )
     prompt = (
@@ -973,6 +974,15 @@ def menu_keyboard(user_id=None):
         [InlineKeyboardButton(text="🎁  ПОЛУЧИТЬ ПОЗДРАВЛЕНИЕ", callback_data="menu:predict")],
         [InlineKeyboardButton(text="🖼  СОЗДАТЬ ОТКРЫТКУ С БЛИЗКИМИ", callback_data="menu:postcards")],
         [InlineKeyboardButton(text="💌  НАПИСАТЬ ДЕДУ МОРОЗУ", callback_data="menu:letter")],
+        [InlineKeyboardButton(text="✨  ЕЩЁ ВОЗМОЖНОСТИ", callback_data="menu:more")],
+    ]
+    if user_id is not None and is_admin(user_id):
+        rows.append([InlineKeyboardButton(text="⚙️  АДМИН-ПАНЕЛЬ", callback_data="admin:home")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def more_keyboard():
+    return InlineKeyboardMarkup(inline_keyboard=[
         [
             InlineKeyboardButton(text="🎙 Голос", callback_data="menu:voices"),
             InlineKeyboardButton(text="🎁 Сюрприз", callback_data="menu:surprise"),
@@ -985,10 +995,8 @@ def menu_keyboard(user_id=None):
             InlineKeyboardButton(text="👥 Пригласить", callback_data="menu:invite"),
             InlineKeyboardButton(text="🎬 Приветствие", callback_data="menu:welcome"),
         ],
-    ]
-    if user_id is not None and is_admin(user_id):
-        rows.append([InlineKeyboardButton(text="⚙️  АДМИН-ПАНЕЛЬ", callback_data="admin:home")])
-    return InlineKeyboardMarkup(inline_keyboard=rows)
+        [InlineKeyboardButton(text="🏠  ГЛАВНОЕ МЕНЮ", callback_data="menu:home")],
+    ])
 
 
 def voice_keyboard(user_id):
@@ -1479,6 +1487,19 @@ async def menu_home(callback: CallbackQuery, state: FSMContext):
     await callback.answer()
     await remove_inline_keyboard(callback)
     await show_menu(callback.message, state)
+
+
+@dp.callback_query(F.data == "menu:more")
+async def menu_more(callback: CallbackQuery, state: FSMContext):
+    await callback.answer()
+    await remove_inline_keyboard(callback)
+    await state.clear()
+    await callback.message.answer(
+        "✨ <b>ЕЩЁ ВОЗМОЖНОСТИ РЕЗИДЕНЦИИ</b>\n\n"
+        "Здесь живут настройки голоса, история, сюрпризы и приглашения.",
+        parse_mode="HTML",
+        reply_markup=more_keyboard(),
+    )
 
 
 @dp.callback_query(F.data == "menu:welcome")
@@ -2338,8 +2359,12 @@ async def generate_selected_postcard(callback: CallbackQuery, state: FSMContext)
         reference_image = None
         if photo_file_id:
             telegram_file = await callback.bot.get_file(photo_file_id)
-            downloaded = await callback.bot.download_file(telegram_file.file_path)
-            reference_image = downloaded.read()
+            photo_buffer = io.BytesIO()
+            await callback.bot.download_file(
+                telegram_file.file_path,
+                destination=photo_buffer,
+            )
+            reference_image = photo_buffer.getvalue()
             if not reference_image:
                 raise RuntimeError("Could not download the user's reference photo")
 
