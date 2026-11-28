@@ -481,7 +481,7 @@ def _generate_image_sync(
                     model=model,
                     prompt=prompt[:12000],
                     size="1024x1536",
-                    quality="medium",
+                    quality="high",
                     output_format="png",
                 )
             break
