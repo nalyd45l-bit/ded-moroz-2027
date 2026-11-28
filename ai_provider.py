@@ -12,7 +12,9 @@ import io
 import wave
 import urllib.error
 import urllib.request
+from urllib.parse import urlparse
 import subprocess
+import time
 from typing import Optional
 
 OPENAI_API_KEY = (
@@ -32,6 +34,7 @@ OPENAI_REALTIME_MODEL = os.getenv("OPENAI_REALTIME_MODEL", "gpt-realtime-2.1-min
 
 GEMINI_TEXT_MODEL = os.getenv("GEMINI_TEXT_MODEL", "gemini-3.8-flash").strip()
 GEMINI_IMAGE_MODEL = os.getenv("GEMINI_IMAGE_MODEL", "gemini-nano-banana-2.1").strip()
+GEMINI_VIDEO_MODEL = os.getenv("GEMINI_VIDEO_MODEL", "gemini-omni-1.2-flash").strip()
 GEMINI_TTS_MODEL = os.getenv("GEMINI_TTS_MODEL", "gemini-3.8-flash-tts").strip()
 GEMINI_TTS_FALLBACK_MODEL = os.getenv(
     "GEMINI_TTS_FALLBACK_MODEL", "gemini-3.8-flash-lite-tts"
@@ -121,19 +124,30 @@ def _interaction_text(response: dict) -> str:
 def _interaction_media(response: dict, media_type: str) -> bytes:
     output = response.get(f"output_{media_type}") or {}
     encoded = output.get("data") if isinstance(output, dict) else None
+    uri = output.get("uri") if isinstance(output, dict) else None
     if not encoded:
         for step in response.get("steps", []) or []:
             if step.get("type") != "model_output":
                 continue
             for item in step.get("content", []) or []:
-                if item.get("type") == media_type and item.get("data"):
-                    encoded = item["data"]
-    if not encoded:
-        raise RuntimeError(f"Google AI returned no {media_type} data")
-    try:
-        return base64.b64decode(encoded)
-    except Exception as exc:
-        raise RuntimeError(f"Google AI returned invalid {media_type} data") from exc
+                if item.get("type") == media_type:
+                    encoded = item.get("data") or encoded
+                    uri = item.get("uri") or uri
+    if encoded:
+        try:
+            if isinstance(encoded, str) and encoded.startswith("data:") and "," in encoded:
+                encoded = encoded.split(",", 1)[1]
+            return base64.b64decode(encoded)
+        except Exception as exc:
+            raise RuntimeError(f"Google AI returned invalid {media_type} data") from exc
+    if uri:
+        parsed = urlparse(uri)
+        if parsed.scheme != "https" or parsed.hostname != "generativelanguage.googleapis.com":
+            raise RuntimeError(f"Google AI returned an unexpected {media_type} download URL")
+        request = urllib.request.Request(uri, headers={"x-goog-api-key": GEMINI_API_KEY})
+        with urllib.request.urlopen(request, timeout=240) as download:
+            return download.read()
+    raise RuntimeError(f"Google AI returned no {media_type} data")
 
 
 def _generate_gemini_text_sync(
@@ -175,6 +189,96 @@ def _generate_gemini_image_sync(
         "input": inputs,
     }, timeout=180)
     return _interaction_media(response, "image")
+
+
+
+def _get_gemini_interaction(interaction_id: str, timeout: int = 300) -> dict:
+    safe_id = urllib.parse.quote(interaction_id, safe="")
+    request = urllib.request.Request(
+        f"https://generativelanguage.googleapis.com/v1beta/interactions/{safe_id}",
+        headers={"x-goog-api-key": GEMINI_API_KEY},
+    )
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        return json.loads(response.read().decode("utf-8"))
+
+
+def _generate_gemini_video_sync(
+    prompt: str,
+    image_data: bytes,
+    duration: str = "6s",
+    resolution: str = "720p",
+    aspect_ratio: str = "9:16",
+) -> bytes:
+    if not GEMINI_API_KEY:
+        raise RuntimeError("Gemini API key is not configured")
+    if image_data.startswith(b"\x89PNG\r\n\x1a\n"):
+        mime_type = "image/png"
+    elif image_data.startswith(b"\xff\xd8"):
+        mime_type = "image/jpeg"
+    else:
+        raise RuntimeError("Gemini video input image must be PNG or JPEG")
+    image_b64 = base64.b64encode(image_data).decode("ascii")
+    errors = []
+    models = [GEMINI_VIDEO_MODEL, "gemini-omni-1.1-flash"]
+    for model in dict.fromkeys(name for name in models if name):
+        try:
+            response = _gemini_interaction({
+                "model": model,
+                "input": [
+                    {"type": "image", "data": image_b64, "mime_type": mime_type},
+                    {"type": "text", "text": prompt[:5000]},
+                ],
+                "response_format": {
+                    "type": "video",
+                    "duration": duration,
+                    "resolution": resolution,
+                    "aspect_ratio": aspect_ratio,
+                },
+                "generation_config": {
+                    "video_config": {"task": "image_to_video"},
+                },
+                "background": False,
+                "store": True,
+                "stream": False,
+            }, timeout=300)
+            status = str(response.get("status", "")).lower()
+            interaction_id = response.get("id")
+            deadline = time.monotonic() + 300
+            while status in {"in_progress", "queued", "running"} and interaction_id:
+                if time.monotonic() >= deadline:
+                    raise TimeoutError("Gemini video generation timed out")
+                time.sleep(5)
+                response = _get_gemini_interaction(str(interaction_id), timeout=45)
+                status = str(response.get("status", "")).lower()
+            if status == "failed":
+                failure = response.get("error") or response.get("errors") or "unknown generation error"
+                raise RuntimeError(str(failure)[:220])
+            video_data = _interaction_media(response, "video")
+            if not video_data:
+                raise RuntimeError("Gemini returned an empty video")
+            return video_data
+        except Exception as exc:
+            errors.append(f"{model}: {str(exc)[:180]}")
+            logging.warning("Gemini video model %s failed: %s", model, str(exc)[:220])
+    raise RuntimeError("; ".join(errors) or "Gemini video generation failed")
+
+
+async def generate_video_from_image(
+    prompt: str,
+    image_data: bytes,
+    duration: str = "6s",
+    resolution: str = "720p",
+    aspect_ratio: str = "9:16",
+) -> bytes:
+    """Generate a real moving clip with Gemini Omni Flash image-to-video."""
+    return await asyncio.to_thread(
+        _generate_gemini_video_sync,
+        prompt,
+        image_data,
+        duration,
+        resolution,
+        aspect_ratio,
+    )
 
 
 def _wav_to_mp3(wav_bytes: bytes) -> bytes:
