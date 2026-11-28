@@ -974,8 +974,17 @@ def menu_keyboard(user_id=None):
         [InlineKeyboardButton(text="🎁  ПОЛУЧИТЬ ПОЗДРАВЛЕНИЕ", callback_data="menu:predict")],
         [InlineKeyboardButton(text="🖼  СОЗДАТЬ ОТКРЫТКУ С БЛИЗКИМИ", callback_data="menu:postcards")],
         [InlineKeyboardButton(text="💌  НАПИСАТЬ ДЕДУ МОРОЗУ", callback_data="menu:letter")],
-        [InlineKeyboardButton(text="✨  ЕЩЁ ВОЗМОЖНОСТИ", callback_data="menu:more")],
     ]
+    if get_bot_setting("welcome_video_file_id"):
+        rows.append([
+            InlineKeyboardButton(
+                text="🎬  ПОСМОТРЕТЬ ДЕДА МОРОЗА",
+                callback_data="menu:welcome",
+            )
+        ])
+    rows.append([
+        InlineKeyboardButton(text="✨  ЕЩЁ ВОЗМОЖНОСТИ", callback_data="menu:more")
+    ])
     if user_id is not None and is_admin(user_id):
         rows.append([InlineKeyboardButton(text="⚙️  АДМИН-ПАНЕЛЬ", callback_data="admin:home")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
@@ -2418,20 +2427,62 @@ async def admin_set_welcome_video(message: Message):
         return
     caption = (message.caption or "").strip().split()
     command = caption[0].split("@", 1)[0].lower() if caption else ""
-    if command != "/setwelcomevideo":
+    if command == "/setwelcomevideo":
+        set_bot_setting("welcome_video_file_id", message.video.file_id)
+        set_bot_setting(f"pending_welcome_video:{message.from_user.id}", "")
         await message.answer(
-            "Чтобы поставить это видео в приветствие, отправь его ещё раз с подписью "
+            "🎬 <b>Видео-приветствие сохранено!</b>\n\n"
+            "Теперь новые пользователи увидят его при первом запуске. "
+            "Кнопка «Посмотреть Деда Мороза» доступна в главном меню.",
+            parse_mode="HTML",
+        )
+        return
+
+    set_bot_setting(
+        f"pending_welcome_video:{message.from_user.id}",
+        message.video.file_id,
+    )
+    await message.answer(
+        "🎬 Видео получил! Теперь отправь отдельной командой <code>/setwelcomevideo</code>, "
+        "чтобы сохранить его как приветствие.\n\n"
+        "После сохранения нажми <code>/testwelcomevideo</code> — проверим, как оно выглядит.",
+        parse_mode="HTML",
+    )
+
+
+@dp.message(Command("setwelcomevideo"))
+async def set_welcome_video_command(message: Message):
+    if not is_admin(message.from_user.id):
+        await message.answer("Эта команда доступна только администратору.")
+        return
+    key = f"pending_welcome_video:{message.from_user.id}"
+    video_file_id = get_bot_setting(key)
+    if not video_file_id:
+        await message.answer(
+            "Сначала отправь мне видео обычным сообщением, а затем отдельной командой "
             "<code>/setwelcomevideo</code>.",
             parse_mode="HTML",
         )
         return
-    set_bot_setting("welcome_video_file_id", message.video.file_id)
+    set_bot_setting("welcome_video_file_id", video_file_id)
+    set_bot_setting(key, "")
     await message.answer(
         "🎬 <b>Видео-приветствие сохранено!</b>\n\n"
-        "Теперь новые пользователи увидят его перед главным меню. "
-        "Кнопка «Приветствие» позволит посмотреть ролик повторно.",
+        "Новые пользователи увидят его при первом запуске. "
+        "В главном меню появилась кнопка просмотра.",
         parse_mode="HTML",
     )
+
+
+@dp.message(Command("testwelcomevideo"))
+async def test_welcome_video_command(message: Message):
+    if not is_admin(message.from_user.id):
+        await message.answer("Эта команда доступна только администратору.")
+        return
+    if not await send_welcome_video(message):
+        await message.answer(
+            "Пока нет сохранённого видео. Отправь ролик и выполни /setwelcomevideo."
+        )
 
 
 @dp.message(Command("disablewelcomevideo"))
