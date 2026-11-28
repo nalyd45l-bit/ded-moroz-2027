@@ -428,26 +428,52 @@ def _generate_image_sync(
     reference_image: Optional[bytes] = None,
     safety_identifier: Optional[str] = None,
 ) -> bytes:
+    """Generate an image using the configured GPT Image model with safe model fallback.
+
+    Images API safety_identifier is intentionally omitted for compatibility with
+    the minimum supported SDK; the identifier is not required by the endpoint.
+    """
     client = _client()
-    if reference_image:
-        result = client.images.edit(
-            model=OPENAI_IMAGE_MODEL,
-            image=("reference.jpg", reference_image, "image/jpeg"),
-            prompt=prompt[:12000],
-            size="1024x1536",
-            quality="medium",
-            output_format="png",
-            safety_identifier=safety_identifier,
-        )
-    else:
-        result = client.images.generate(
-            model=OPENAI_IMAGE_MODEL,
-            prompt=prompt[:12000],
-            size="1024x1536",
-            quality="medium",
-            output_format="png",
-            safety_identifier=safety_identifier,
-        )
+    errors = []
+    candidates = list(dict.fromkeys(
+        model for model in (OPENAI_IMAGE_MODEL, "gpt-image-2.5-flare", "gpt-image-2.6-flare")
+        if model
+    ))
+    result = None
+    for model in candidates:
+        try:
+            if reference_image:
+                result = client.images.edit(
+                    model=model,
+                    image=("reference.jpg", reference_image, "image/jpeg"),
+                    prompt=prompt[:12000],
+                    size="1024x1536",
+                    quality="medium",
+                    output_format="png",
+                )
+            else:
+                result = client.images.generate(
+                    model=model,
+                    prompt=prompt[:12000],
+                    size="1024x1536",
+                    quality="medium",
+                    output_format="png",
+                )
+            break
+        except Exception as exc:
+            errors.append(f"{model}: {str(exc)[:160]}")
+            message = str(exc).lower()
+            if any(term in message for term in (
+                "insufficient_quota", "no credits remaining", "billing",
+                "rate_limit_exceeded",
+            )):
+                raise RuntimeError(f"OpenAI image billing/quota error: {str(exc)[:220]}") from exc
+            logging.warning(
+                "OpenAI image model %s failed; trying compatible fallback: %s",
+                model, str(exc)[:180],
+            )
+    if result is None:
+        raise RuntimeError("All OpenAI image models failed: " + "; ".join(errors))
     items = getattr(result, "data", None) or []
     encoded = getattr(items[0], "b64_json", None) if items else None
     if not encoded:
