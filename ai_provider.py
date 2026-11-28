@@ -227,7 +227,7 @@ async def generate_voice_mp3(
     instructions: str = "",
     safety_identifier: Optional[str] = None,
 ) -> bytes:
-    """Generate character audio; fall back to Speech API if Realtime is unavailable."""
+    """Generate character audio with Realtime models and a Speech API fallback."""
     if not OPENAI_API_KEY:
         raise RuntimeError("OPENAI_API_KEY is not configured")
 
@@ -238,13 +238,16 @@ async def generate_voice_mp3(
     ]
     for realtime_model in dict.fromkeys(model for model in realtime_models if model):
         try:
-            return await _generate_voice_realtime_mp3(
+            audio_bytes = await _generate_voice_realtime_mp3(
                 text,
                 voice,
                 instructions,
                 safety_identifier,
                 model=realtime_model,
             )
+            if audio_bytes:
+                return audio_bytes
+            raise RuntimeError("Realtime API returned an empty audio file")
         except Exception as exc:
             realtime_errors.append(f"{realtime_model}: {str(exc)[:180]}")
             logging.warning(
@@ -260,49 +263,48 @@ async def generate_voice_mp3(
     if not fallback_model:
         raise realtime_error
 
-        def _speech_fallback():
-            allowed = {
-                "alloy", "ash", "ballad", "coral", "echo", "fable",
-                "onyx", "nova", "sage", "shimmer", "verse", "marin", "cedar",
+    def _speech_fallback():
+        allowed = {
+            "alloy", "ash", "ballad", "coral", "echo", "fable",
+            "onyx", "nova", "sage", "shimmer", "verse", "marin", "cedar",
+        }
+        selected_voice = voice if voice in allowed else "marin"
+        params = {
+            "model": fallback_model,
+            "voice": selected_voice,
+            "input": (text or "")[:4096],
+            "response_format": "mp3",
+        }
+        if instructions:
+            params["instructions"] = instructions[:4096]
+        if safety_identifier:
+            params["extra_headers"] = {
+                "OpenAI-Safety-Identifier": safety_identifier[:128]
             }
-            selected_voice = voice if voice in allowed else "marin"
-            params = {
-                "model": fallback_model,
-                "voice": selected_voice,
-                "input": (text or "")[:4096],
-                "response_format": "mp3",
-            }
-            if instructions:
-                params["instructions"] = instructions[:4096]
-            if safety_identifier:
-                params["extra_headers"] = {
-                    "OpenAI-Safety-Identifier": safety_identifier[:128]
-                }
-            response = _client().audio.speech.create(**params)
-            audio_bytes = response.read()
-            if not audio_bytes:
-                raise RuntimeError("Speech API returned an empty audio file")
-            return audio_bytes
+        response = _client().audio.speech.create(**params)
+        audio_bytes = response.read()
+        if not audio_bytes:
+            raise RuntimeError("Speech API returned an empty audio file")
+        return audio_bytes
 
-        try:
-            audio_bytes = await asyncio.wait_for(
-                asyncio.to_thread(_speech_fallback),
-                timeout=80,
-            )
-            logging.warning(
-                "Realtime TTS failed; Speech API fallback %s succeeded: %s",
-                fallback_model,
-                str(realtime_error)[:250],
-            )
-            return audio_bytes
-        except Exception as fallback_error:
-            raise RuntimeError(
-                "Realtime voice generation failed: "
-                + str(realtime_error)[:180]
-                + "; Speech API fallback failed: "
-                + str(fallback_error)[:180]
-            ) from fallback_error
-
+    try:
+        audio_bytes = await asyncio.wait_for(
+            asyncio.to_thread(_speech_fallback),
+            timeout=80,
+        )
+        logging.warning(
+            "Realtime TTS failed; Speech API fallback %s succeeded: %s",
+            fallback_model,
+            str(realtime_error)[:250],
+        )
+        return audio_bytes
+    except Exception as fallback_error:
+        raise RuntimeError(
+            "Realtime voice generation failed: "
+            + str(realtime_error)[:180]
+            + "; Speech API fallback failed: "
+            + str(fallback_error)[:180]
+        ) from fallback_error
 
 async def transcribe_audio(
     audio_data: bytes,
