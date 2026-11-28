@@ -47,7 +47,6 @@ MODEL_CANDIDATES = [OPENAI_TEXT_MODEL]
 MODEL_TIMEOUT_SECONDS = 80
 USER_COOLDOWN_SECONDS = 12
 DAILY_FREE_LIMIT = max(1, int(os.getenv("DAILY_FREE_LIMIT", "120")))
-LETTER_DAILY_LIMIT = max(1, int(os.getenv("LETTER_DAILY_LIMIT", "120")))
 TTS_MODEL = OPENAI_REALTIME_MODEL
 TTS_VOICE = "marin"
 IMAGE_MODEL = OPENAI_IMAGE_MODEL
@@ -308,6 +307,14 @@ def init_db():
         )
     """)
     db.execute("""
+        CREATE TABLE IF NOT EXISTS santa_talk_usage (
+            user_id INTEGER NOT NULL,
+            usage_date TEXT NOT NULL,
+            turns INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY(user_id, usage_date)
+        )
+    """)
+    db.execute("""
         CREATE INDEX IF NOT EXISTS idx_santa_talk_user_created
         ON santa_talk_messages(user_id, created_at)
     """)
@@ -469,11 +476,12 @@ def update_santa_letter_reply(user_id, reply_text, status="replied"):
 
 
 def talk_count_today(user_id):
-    start = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
-    return int(db.execute(
-        "SELECT COUNT(*) AS n FROM santa_talk_messages WHERE user_id=? AND role='user' AND created_at>=?",
-        (user_id, int(start.timestamp())),
-    ).fetchone()["n"])
+    today = datetime.now(timezone.utc).date().isoformat()
+    row = db.execute(
+        "SELECT turns FROM santa_talk_usage WHERE user_id=? AND usage_date=?",
+        (user_id, today),
+    ).fetchone()
+    return int(row["turns"]) if row else 0
 
 
 def add_talk_message(user_id, role, text_value):
@@ -481,6 +489,13 @@ def add_talk_message(user_id, role, text_value):
         "INSERT INTO santa_talk_messages(user_id,role,content,created_at) VALUES(?,?,?,?)",
         (user_id, role, (text_value or "")[:1200], int(time.time())),
     )
+    if role == "user":
+        today = datetime.now(timezone.utc).date().isoformat()
+        db.execute(
+            """INSERT INTO santa_talk_usage(user_id,usage_date,turns) VALUES(?,?,1)
+               ON CONFLICT(user_id,usage_date) DO UPDATE SET turns=turns+1""",
+            (user_id, today),
+        )
     db.execute(
         """DELETE FROM santa_talk_messages
            WHERE user_id=? AND id NOT IN (
@@ -2118,7 +2133,7 @@ async def callback_cancel(callback: CallbackQuery, state: FSMContext):
 
 @dp.message(Command("settextlimit"))
 async def set_text_limit_command(message: Message):
-    global DAILY_FREE_LIMIT, LETTER_DAILY_LIMIT
+    global DAILY_FREE_LIMIT
     if not is_admin(message.from_user.id):
         return
     parts = (message.text or "").split()
@@ -2127,10 +2142,9 @@ async def set_text_limit_command(message: Message):
         return
     value = min(500, max(1, int(parts[1])))
     DAILY_FREE_LIMIT = value
-    LETTER_DAILY_LIMIT = value
     set_bot_setting("text_daily_limit", value)
     await message.answer(
-        f"✍️ Лимит текстовых предсказаний и писем установлен: <b>{value} в сутки</b> на пользователя.",
+        f"✍️ Лимит текстовых предсказаний установлен: <b>{value} в сутки</b> на пользователя.",
         parse_mode="HTML",
     )
 
@@ -2914,7 +2928,7 @@ async def fallback_message(message: Message, state: FSMContext):
 
 
 async def main():
-    global bot_username, IMAGE_DAILY_LIMIT, IMAGE_FEATURE_ENABLED, DAILY_FREE_LIMIT, LETTER_DAILY_LIMIT
+    global bot_username, IMAGE_DAILY_LIMIT, IMAGE_FEATURE_ENABLED, DAILY_FREE_LIMIT
 
     if not BOT_TOKEN:
         raise SystemExit("Set BOT_TOKEN in Railway Variables.")
@@ -2924,7 +2938,6 @@ async def main():
     if saved_text_limit:
         try:
             DAILY_FREE_LIMIT = max(1, min(500, int(saved_text_limit)))
-            LETTER_DAILY_LIMIT = DAILY_FREE_LIMIT
         except ValueError:
             pass
     saved_limit = get_bot_setting("image_daily_limit", "")
