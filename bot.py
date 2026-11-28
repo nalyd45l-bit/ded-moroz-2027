@@ -1,17 +1,14 @@
-# pip install aiogram google-genai
+# Install dependencies with: pip install -r requirements.txt
 import os
 import html
 import json
 import csv
-import base64
 import io
 import random
 import asyncio
-import wave
 import logging
 import sqlite3
 import time
-import lameenc
 from pathlib import Path
 from datetime import datetime, timezone
 from urllib.parse import quote
@@ -723,7 +720,7 @@ def admin_back_keyboard():
 
 
 def admin_settings_text():
-    image_status = "ВКЛЮЧЕНА (может тарифицироваться Google)" if IMAGE_FEATURE_ENABLED else "ВЫКЛЮЧЕНА (без платной генерации)"
+    image_status = "ВКЛЮЧЕНА (OpenAI API, тарификация по использованию)" if IMAGE_FEATURE_ENABLED else "ВЫКЛЮЧЕНА (нужен OPENAI_API_KEY и /imageon)"
     return (
         "⚙️ <b>НАСТРОЙКИ БОТА</b>\n━━━━━━━━━━━━━━━━━━\n\n"
         f"🎁 Бесплатных предсказаний в сутки: <b>{DAILY_FREE_LIMIT}</b>\n"
