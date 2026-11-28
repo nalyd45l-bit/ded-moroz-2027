@@ -97,12 +97,17 @@ def _friendly_ai_error(exc: Exception, feature: str = "AI") -> str:
     """Turn provider quota/model errors into concise, actionable user messages."""
     raw = str(exc)
     lowered = raw.lower()
+    if "free tier" in lowered and ("limit: 0" in lowered or "not available" in lowered):
+        return (
+            f"{feature}: выбранная модель изображений недоступна на бесплатном тарифе Google AI. "
+            "Администратору нужно включить оплату Gemini API в Google AI Studio."
+        )
     if any(term in lowered for term in (
         "insufficient_quota", "no credits remaining", "billing",
         "exceeded your current quota",
     )):
         return (
-            f"{feature}: у основного AI-сервиса закончился API-баланс. "
+            f"{feature}: у AI-сервиса закончился API-баланс. "
             "Попробуй позже или сообщи администратору резиденции."
         )
     if "429" in lowered or "rate limit" in lowered or "quota" in lowered:
