@@ -1407,6 +1407,9 @@ async def send_welcome_video(message: Message):
 
 async def show_menu(message: Message, state: FSMContext, first_visit=False):
     await state.clear()
+    # Remove the old persistent Telegram reply keyboard once; it caused
+    # clipped legacy buttons to remain above the new inline menu.
+    await remove_old_keyboard(message)
     await message.answer(
         "🎅 <b>РЕЗИДЕНЦИЯ ДЕДА МОРОЗА</b>\n\n"
         "Хо-хо-хо! Выбирай любое приключение. Имя и анкета не нужны — "
@@ -1835,6 +1838,8 @@ async def start(message: Message, state: FSMContext):
         referrer_id,
     )
     await state.clear()
+    # Clear any old persistent keyboard before sending the new compact menu.
+    await remove_old_keyboard(message)
     # The welcome video is sent on every /start, not only on first registration.
     if not await send_welcome_video(message):
         await show_menu(message, state, first_visit=is_new)
@@ -2860,10 +2865,6 @@ async def voice_question_answer(message: Message, state: FSMContext):
         await message.answer("В админ-панели отправляй команды и тексты обычным сообщением.")
         return
 
-    if current_state in {Form.mode.state, PostcardForm.style.state}:
-        await message.answer("🎄 На этом шаге выбери один из вариантов кнопками. На следующем шаге можно говорить голосом.")
-        return
-
     if not has_openai():
         await message.answer(
             "🎙 Голосовой сервис пока не подключён. Администратору нужно добавить действующий "
@@ -2890,7 +2891,40 @@ async def voice_question_answer(message: Message, state: FSMContext):
         except Exception:
             pass
 
-        if current_state == Form.letter.state:
+        if current_state == Form.mode.state:
+            # One spoken message can choose the audience and dictate the wish.
+            child_words = ("ребён", "ребен", "ребёнку", "ребенку", "дет", "доч", "сын", "малыш")
+            selected_mode = "Для ребёнка" if any(word in transcript.lower() for word in child_words) else "Для взрослого"
+            await state.update_data(mode=selected_mode, name="", year="")
+            await run_prediction(
+                message, state, transcript[:400], message.from_user.id, voice_reply=True
+            )
+        elif current_state == PostcardForm.style.state:
+            style_text = transcript.lower()
+            style_key = (
+                "cartoon" if any(word in style_text for word in ("мульт", "мультик", "анимац"))
+                else "premium" if any(word in style_text for word in ("премиум", "дорог", "роскош"))
+                else "funny" if any(word in style_text for word in ("юмор", "смеш", "прикол"))
+                else "classic"
+            )
+            await message.answer(
+                "🎧 Я услышал пожелание к открытке: "
+                + html.escape(transcript[:250])
+                + ". Выбрал стиль «"
+                + html.escape(POSTCARD_STYLES[style_key][0])
+                + "». Подтверди его кнопкой ниже.",
+                reply_markup=postcard_keyboard(),
+            )
+            await send_character_voice(
+                message,
+                "Я услышала твоё пожелание к открытке. Я выбрала подходящий стиль. "
+                "Нажми кнопку с этим стилем, и я продолжу создание.",
+                caption="👸 Снегурочка подсказывает следующий шаг. Голос создан с помощью ИИ.",
+                user_id=message.from_user.id,
+                voice_name="Aoede",
+                filename="snegurochka-postcard-help.mp3",
+            )
+        elif current_state == Form.letter.state:
             await process_santa_letter(message, state, transcript[:1600])
         elif current_state in {Form.dream.state, Form.name.state, Form.year.state}:
             await message.answer(
